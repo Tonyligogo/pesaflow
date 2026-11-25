@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `opening_balance_is_known` integer DEFAULT true NOT NULL;

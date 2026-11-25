@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795564450978,
+      "tag": "0000_bouncy_magik",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795618874943,
+      "tag": "0001_flawless_silver_samurai",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795625274110,
+      "tag": "0002_exotic_big_bertha",
+      "breakpoints": true
+    }
+  ]
+}

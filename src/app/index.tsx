@@ -1,98 +1,224 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useBalances } from "@/hooks/useBalances";
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
+import {
+  useFinancialSummary,
+  useSpendingByCategory,
+} from "@/hooks/useAnalytics";
+
+import { getMonthRange } from "@/utils/dates";
+import { formatMoney } from "@/utils/money";
+import { Link } from "expo-router";
+
+export default function HomeScreen() {
+  const range = getMonthRange();
+
+  const balancesQuery = useBalances();
+
+  const summaryQuery = useFinancialSummary(range);
+
+  const spendingQuery = useSpendingByCategory(range);
+
+  const error =
+    balancesQuery.error ?? summaryQuery.error ?? spendingQuery.error;
+
+  if (error) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <View style={styles.container}>
+        <Text>{error.message}</Text>
+      </View>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
+  if (
+    balancesQuery.isPending ||
+    summaryQuery.isPending ||
+    spendingQuery.isPending
+  ) {
+    return (
+      <View style={styles.container}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
+  const balances = balancesQuery.data;
+  const summary = summaryQuery.data;
+  const spending = spendingQuery.data;
+
+  if (
+    balancesQuery.isPending ||
+    summaryQuery.isPending ||
+    spendingQuery.isPending ||
+    balances === undefined ||
+    summary === undefined ||
+    spending === undefined
+  ) {
+    return (
+      <View style={styles.container}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>PesaFlow</Text>
+
+      <View style={styles.balanceCard}>
+        <Text style={styles.balanceLabel}>Total calculated balance</Text>
+
+        <Text style={styles.balanceAmount}>
+          {formatMoney(balances.totalBalance)}
+        </Text>
+      </View>
+
+      {__DEV__ && <Link href="/parser-test">Open Transaction Parser Test</Link>}
+
+      <Text style={styles.heading}>This Month</Text>
+
+      <View style={styles.card}>
+        <SummaryRow label="Income" amount={summary.income} />
+
+        <SummaryRow label="Gross expenses" amount={summary.grossExpenses} />
+
+        <SummaryRow label="Transaction fees" amount={summary.fees} />
+
+        <SummaryRow label="Refunds" amount={summary.refunds} />
+
+        <SummaryRow label="Total expenses" amount={summary.expenses} />
+
+        <SummaryRow label="Net income" amount={summary.netIncome} />
+
+        <SummaryRow label="Net cash flow" amount={summary.netCashFlow} />
+
+        <Text>Transactions: {summary.transactionCount}</Text>
+      </View>
+
+      <Text style={styles.heading}>Account Balances</Text>
+
+      {balances.accounts.map((item) => (
+        <View key={item.account.id} style={styles.card}>
+          <Text style={styles.accountName}>{item.account.name}</Text>
+
+          <SummaryRow
+            label="Calculated balance"
+            amount={item.calculatedBalance}
+          />
+
+          {item.reportedBalance !== null && (
+            <SummaryRow
+              label="Reported balance"
+              amount={item.reportedBalance}
+            />
+          )}
+
+          {item.balanceDifference !== null && (
+            <SummaryRow label="Difference" amount={item.balanceDifference} />
+          )}
+        </View>
+      ))}
+
+      <Text style={styles.heading}>Spending by Category</Text>
+
+      {spending.map((item) => (
+        <View key={item.categoryId ?? "uncategorized"} style={styles.card}>
+          <View style={styles.row}>
+            <Text>{item.name}</Text>
+
+            <Text style={styles.amount}>{formatMoney(item.amount)}</Text>
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View
+              style={{
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: item.color,
+                width: `${item.percentage}%`,
+              }}
+            />
+          </View>
+
+          <Text>{item.percentage.toFixed(1)}%</Text>
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
-export default function HomeScreen() {
+function SummaryRow({ label, amount }: { label: string; amount: number }) {
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <View style={styles.row}>
+      <Text>{label}</Text>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      <Text style={styles.amount}>{formatMoney(amount)}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    flexGrow: 1,
+    padding: 24,
+    paddingTop: 80,
+    paddingBottom: 50,
+    gap: 16,
+    backgroundColor: "#F5F7F6",
   },
   title: {
-    textAlign: 'center',
+    fontSize: 32,
+    fontWeight: "bold",
   },
-  code: {
-    textTransform: 'uppercase',
+  heading: {
+    fontSize: 20,
+    fontWeight: "600",
+    marginTop: 8,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  balanceCard: {
+    backgroundColor: "#153F35",
+    borderRadius: 20,
+    padding: 24,
+    gap: 12,
+  },
+  balanceLabel: {
+    color: "#B5D8CE",
+  },
+  balanceAmount: {
+    color: "#FFFFFF",
+    fontSize: 28,
+    fontWeight: "bold",
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    padding: 16,
+    borderRadius: 14,
+    gap: 14,
+  },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  amount: {
+    fontWeight: "600",
+  },
+  accountName: {
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  progressTrack: {
+    height: 8,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 4,
+    overflow: "hidden",
   },
 });
