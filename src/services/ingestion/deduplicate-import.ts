@@ -1,33 +1,33 @@
 import * as Crypto from "expo-crypto";
 
-import type { DrizzleDatabase } from "../../db/client";
+import type { DatabaseReader } from "../../db/client";
 import type { ParsedTransaction } from "../../parsers/types";
 
 import {
-    getFacilityAccountsForImport,
-    getFacilityImportsByReference,
-    getFacilityWalletAccountsForImport,
-    getImportRecordByFingerprint,
-    getTransactionAccountsForImport,
-    getTransactionsByAccountReference,
+  getFacilityAccountsForImport,
+  getFacilityImportsByReference,
+  getFacilityWalletAccountsForImport,
+  getImportRecordByFingerprint,
+  getTransactionAccountsForImport,
+  getTransactionsByAccountReference,
 } from "../../db/queries/import-records";
 
 import { createMessageFingerprint } from "./fingerprint";
 
 import {
-    checkDeduplication,
-    getResolvedAccountId,
-    normalizeTransactionReference,
+  checkDeduplication,
+  getResolvedAccountId,
+  normalizeTransactionReference,
 } from "./deduplication";
 
 import { isAccountResolutionReady } from "./account-resolver";
 
 import type {
-    DeduplicationEvidence,
-    DeduplicationResult,
-    FingerprintMatch,
-    ReadyTransactionAccounts,
-    TransactionAccountResolution,
+  DeduplicationEvidence,
+  DeduplicationResult,
+  FingerprintMatch,
+  ReadyTransactionAccounts,
+  TransactionAccountResolution,
 } from "./types";
 
 /**
@@ -37,7 +37,7 @@ import type {
  * during atomic transaction persistence.
  */
 export function getDeduplicationEvidence(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   fingerprint: string,
   parsed: ParsedTransaction,
   accounts: ReadyTransactionAccounts,
@@ -141,7 +141,7 @@ export function requireReadyAccounts(
  * incoming message has already been imported.
  */
 export async function deduplicateImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   content: string,
   parsed: ParsedTransaction,
   resolution: TransactionAccountResolution,

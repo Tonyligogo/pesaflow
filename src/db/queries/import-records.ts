@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { DrizzleDatabase } from "../client";
+import type { DatabaseReader } from "../client";
 
 import {
     creditFacilityObservations,
@@ -9,7 +9,7 @@ import {
 } from "../schema";
 
 export function getImportRecordByFingerprint(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   fingerprint: string,
 ) {
   return (
@@ -21,7 +21,7 @@ export function getImportRecordByFingerprint(
   );
 }
 
-export function getImportRecordById(db: DrizzleDatabase, id: string) {
+export function getImportRecordById(db: DatabaseReader, id: string) {
   return (
     db.select().from(importRecords).where(eq(importRecords.id, id)).get() ??
     null
@@ -29,7 +29,7 @@ export function getImportRecordById(db: DrizzleDatabase, id: string) {
 }
 
 export function getTransactionAccountsForImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   importRecordId: string,
 ): string[] {
   const rows = db
@@ -44,7 +44,7 @@ export function getTransactionAccountsForImport(
 }
 
 export function getFacilityAccountsForImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   importRecordId: string,
 ): string[] {
   const rows = db
@@ -63,7 +63,7 @@ export function getFacilityAccountsForImport(
  * across the resolved financial accounts.
  */
 export function getTransactionsByAccountReference(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   accountIds: string[],
   reference: string,
 ) {
@@ -88,7 +88,7 @@ export function getTransactionsByAccountReference(
  * with the same reference.
  */
 export function getFacilityImportsByReference(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   accountId: string,
   reference: string,
 ): string[] {
@@ -113,7 +113,7 @@ export function getFacilityImportsByReference(
 }
 
 export function getFacilityWalletAccountsForImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   importRecordId: string,
 ): string[] {
   const rows = db

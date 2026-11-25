@@ -1,4 +1,4 @@
-import type { DrizzleDatabase } from "../../db/client";
+import type { DatabaseReader } from "../../db/client";
 import type { ParsedTransaction } from "../../parsers/types";
 import type { TransactionType } from "../../types/finance";
 
@@ -15,7 +15,7 @@ import type { MerchantResolution } from "./types";
  * than being inserted immediately.
  */
 export function resolveMerchantForImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   parsed: ParsedTransaction,
   type: TransactionType,
 ): MerchantResolution {

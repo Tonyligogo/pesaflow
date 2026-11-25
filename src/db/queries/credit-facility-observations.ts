@@ -1,11 +1,11 @@
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 
-import type { DrizzleDatabase } from "../client";
+import type { DatabaseReader } from "../client";
 
 import { creditFacilityObservations } from "../schema";
 
 export function getCreditFacilityObservations(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   accountId: string,
 ) {
   return db
@@ -20,7 +20,7 @@ export function getCreditFacilityObservations(
 }
 
 export function getCreditFacilityObservationsByImport(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   importRecordId: string,
 ) {
   return db
@@ -35,7 +35,7 @@ export function getCreditFacilityObservationsByImport(
  * particular Fuliza account.
  */
 export function getWalletIdsForFacility(
-  db: DrizzleDatabase,
+  db: DatabaseReader,
   accountId: string,
 ): string[] {
   const rows = db

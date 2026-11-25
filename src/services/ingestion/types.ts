@@ -46,6 +46,8 @@ export interface ImportSuccess {
 
   transactions: Transaction[];
 
+  observations: CreditFacilityObservation[];
+
   warnings: string[];
 }
 
@@ -100,19 +102,47 @@ export type ImportResult =
   | ImportReviewRequired
   | ImportFailure;
 
-export interface BatchImportResult {
+export interface BatchImportItemResult {
+  /**
+   * Position of the message in the original input array.
+   */
+  index: number;
+
+  result: ImportResult;
+}
+
+export interface BatchImportProgress {
   total: number;
+  processed: number;
+  remaining: number;
 
   imported: number;
-
   duplicates: number;
-
   reviewRequired: number;
-
   failed: number;
 
-  results: ImportResult[];
+  /**
+   * Subset of imported messages containing saved
+   * transactions or observations requiring review.
+   */
+  importedNeedsReview: number;
 }
+
+export interface BatchImportOptions {
+  signal?: Pick<AbortSignal, "aborted">;
+
+  onProgress?: (progress: BatchImportProgress) => void;
+}
+
+export interface BatchImportResult extends BatchImportProgress {
+  status: "COMPLETED" | "CANCELLED";
+
+  results: BatchImportItemResult[];
+}
+
+export type MessageImporter = (
+  input: ImportMessageInput,
+) => Promise<ImportResult>;
 
 export interface AccountResolutionRequest {
   provider: AccountProvider;
@@ -441,3 +471,27 @@ export interface FulizaPreparationFailure {
 export type FulizaPreparationResult =
   | FulizaPreparationSuccess
   | FulizaPreparationFailure;
+
+export interface TransactionPreparationSuccess {
+  status: "PREPARED";
+
+  entries: [
+    TransactionEntryDraft & {
+      accountRole: "PRIMARY";
+    },
+  ];
+
+  requiresTransferGroup: false;
+
+  needsReview: boolean;
+  warnings: string[];
+}
+
+export type TransactionPreparationResult =
+  | TransactionPreparationSuccess
+  | TransferPreparationFailure;
+
+export type FinancialPreparationResult =
+  | TransactionPreparationResult
+  | TransferPreparationResult
+  | FulizaPreparationResult;

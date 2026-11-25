@@ -139,6 +139,11 @@ export type Database = Awaited<ReturnType<typeof initializeDatabase>>;
 
 export type DrizzleDatabase = Database["db"];
 
+export type DatabaseReader = Pick<DrizzleDatabase, "select" | "selectDistinct">;
+
+export type DatabaseWriter = DatabaseReader &
+  Pick<DrizzleDatabase, "insert" | "update" | "delete">;
+
 let databasePromise: Promise<Database> | undefined;
 
 /**

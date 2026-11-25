@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Button,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,9 +14,11 @@ import {
   useSpendingByCategory,
 } from "@/hooks/useAnalytics";
 
+import { runIngestionSmokeTest } from "@/db/diagnostics/ingestion-smoke-test";
 import { getMonthRange } from "@/utils/dates";
 import { formatMoney } from "@/utils/money";
 import { Link } from "expo-router";
+import { useState } from "react";
 
 export default function HomeScreen() {
   const range = getMonthRange();
@@ -25,6 +28,31 @@ export default function HomeScreen() {
   const summaryQuery = useFinancialSummary(range);
 
   const spendingQuery = useSpendingByCategory(range);
+
+  const [running, setRunning] = useState(false);
+
+  const [output, setOutput] = useState("");
+
+  async function handleIngestionTest() {
+    if (!__DEV__ || running) {
+      return;
+    }
+
+    setRunning(true);
+    setOutput("");
+
+    try {
+      const result = await runIngestionSmokeTest();
+
+      setOutput(JSON.stringify(result, null, 2));
+    } catch (error) {
+      setOutput(
+        error instanceof Error ? error.message : "Ingestion test failed",
+      );
+    } finally {
+      setRunning(false);
+    }
+  }
 
   const error =
     balancesQuery.error ?? summaryQuery.error ?? spendingQuery.error;
@@ -75,12 +103,22 @@ export default function HomeScreen() {
       <View style={styles.balanceCard}>
         <Text style={styles.balanceLabel}>Total calculated balance</Text>
 
-        <Text style={styles.balanceAmount}>
-          {formatMoney(balances.totalBalance)}
-        </Text>
+        <Text style={styles.balanceAmount}>{balances.totalBalance}</Text>
       </View>
 
       {__DEV__ && <Link href="/parser-test">Open Transaction Parser Test</Link>}
+
+      {__DEV__ && (
+        <>
+          <Button
+            title={running ? "Running tests..." : "Run ingestion smoke test"}
+            onPress={handleIngestionTest}
+            disabled={running}
+          />
+
+          <Text selectable>{output}</Text>
+        </>
+      )}
 
       <Text style={styles.heading}>This Month</Text>
 
@@ -110,7 +148,7 @@ export default function HomeScreen() {
 
           <SummaryRow
             label="Calculated balance"
-            amount={item.calculatedBalance}
+            amount={item.calculatedBalance || 0}
           />
 
           {item.reportedBalance !== null && (
