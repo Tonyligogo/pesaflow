@@ -107,6 +107,7 @@ export default function HomeScreen() {
       </View>
 
       {__DEV__ && <Link href="/parser-test">Open Transaction Parser Test</Link>}
+      {__DEV__ && <Link href="/import-test">Open Import Test</Link>}
 
       {__DEV__ && (
         <>

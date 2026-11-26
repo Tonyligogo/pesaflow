@@ -47,4 +47,32 @@ export const queryKeys = {
     spending: (filters: AnalyticsFilters) =>
       ["analytics", "spending", filters] as const,
   },
+
+  merchants: {
+    all: ["merchants"] as const,
+    lists: () => ["merchants", "list"] as const,
+    detail: (id: string) => ["merchants", "detail", id] as const,
+  },
+
+  imports: {
+    all: ["imports"] as const,
+    lists: () => ["imports", "list"] as const,
+    detail: (id: string) => ["imports", "detail", id] as const,
+  },
+
+  creditFacilities: {
+    all: ["credit-facilities"] as const,
+    detail: (accountId: string) =>
+      ["credit-facilities", "detail", accountId] as const,
+  },
+};
+
+export const ingestionMutationKeys = {
+  all: ["ingestion"] as const,
+
+  single: ["ingestion", "single"] as const,
+
+  batch: ["ingestion", "batch"] as const,
+
+  retry: ["ingestion", "retry"] as const,
 };
