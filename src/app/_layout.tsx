@@ -3,6 +3,8 @@ import { Stack } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { DatabaseProvider } from "@/db/provider";
+import { AutomaticImportsProvider } from "@/providers/AutomaticImportsProvider";
+import { AppThemeProvider } from "@/theme";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,14 +22,53 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   return (
-    <DatabaseProvider>
-      <QueryClientProvider client={queryClient}>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-          }}
-        />
-      </QueryClientProvider>
-    </DatabaseProvider>
+    <AppThemeProvider>
+      <DatabaseProvider>
+        <QueryClientProvider client={queryClient}>
+          <AutomaticImportsProvider>
+            <Stack>
+              <Stack.Screen name="index" options={{ headerShown: false }} />
+
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+
+              <Stack.Screen
+                name="import-messages"
+                options={{
+                  title: "Import messages",
+                  headerShown: true,
+                  headerTransparent: false,
+                  headerBackButtonDisplayMode: "minimal",
+                }}
+              />
+              <Stack.Screen
+                name="shortcuts-test"
+                options={{
+                  title: "Shortcutr tests",
+                  headerShown: true,
+                  headerTransparent: false,
+                  headerBackButtonDisplayMode: "minimal",
+                }}
+              />
+              <Stack.Screen
+                name="pending-imports"
+                options={{
+                  title: "Automatic imports",
+                  headerShown: true,
+                  headerTransparent: false,
+                }}
+              />
+              <Stack.Screen
+                name="statement-test"
+                options={{
+                  title: "Statement extraction",
+                  headerShown: true,
+                  headerTransparent: false,
+                }}
+              />
+            </Stack>
+          </AutomaticImportsProvider>
+        </QueryClientProvider>
+      </DatabaseProvider>
+    </AppThemeProvider>
   );
 }

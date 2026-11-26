@@ -4,7 +4,7 @@ export const MPESA_PATTERNS = {
   amount: /\b(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)/i,
 
   balance:
-    /(?:New\s+)?M-PESA\s+balance\s+is\s+(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)/i,
+    /\b(?:New\s+(?:M-PESA\s+)?|M-PESA\s+)balance\s+is\s+(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)/i,
 
   fee: /Transaction\s+cost[,\s:]+(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)/i,
 
@@ -32,6 +32,9 @@ export const MPESA_PATTERNS = {
 
   trailingPhone: /\s+((?:\+254|254|0)[17][\d*]{8})$/,
 
+  // buyAirtime:
+  //   /You\s+bought\s+(?:Ksh|KES)\.?\s*[\d,.]+\s+of\s+airtime\s+on\s+\d{1,2}\//i,
+
   buyAirtime:
-    /You\s+bought\s+(?:Ksh|KES)\.?\s*[\d,.]+\s+of\s+airtime\s+on\s+\d{1,2}\//i,
+    /\b(?:You\s+)?bought\s+(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)\s+(?:of\s+)?airtime(?:\s+for\s+(.+?))?(?=\s+on\s+\d{1,2}\/\d{1,2}\/\d{2,4}\b)/i,
 };

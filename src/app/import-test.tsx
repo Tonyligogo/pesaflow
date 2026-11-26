@@ -32,6 +32,30 @@ function ImportDiagnostic() {
     networkMode: "always",
   });
 
+  async function handleCancellationTest() {
+    try {
+      const inputs = Array.from({ length: 300 }, (_, index) => ({
+        message: {
+          content: `Unsupported diagnostic message ${index}`,
+          source: "PASTED_MESSAGE" as const,
+        },
+      }));
+
+      const result = await session.startImport(inputs);
+
+      setSingleResult(
+        JSON.stringify({
+          status: result.status,
+          processed: result.processed,
+          remaining: result.remaining,
+          imported: result.imported,
+        }),
+      );
+    } catch {
+      setSingleResult("Cancellation test failed");
+    }
+  }
+
   const busy = session.isBusy || singleImport.isPending;
 
   async function handleSingleImport() {
@@ -91,6 +115,12 @@ function ImportDiagnostic() {
       <Text style={{ fontSize: 22, fontWeight: "bold" }}>
         Ingestion diagnostics
       </Text>
+
+      <Button
+        title="Test batch cancellation"
+        onPress={handleCancellationTest}
+        disabled={busy}
+      />
 
       <TextInput
         multiline
