@@ -58,10 +58,9 @@ export default function RootLayout() {
                 }}
               />
               <Stack.Screen
-                name="statement-test"
+                name="import-statement"
                 options={{
-                  title: "Statement extraction",
-                  headerShown: true,
+                  title: "Import statement",
                   headerTransparent: false,
                 }}
               />

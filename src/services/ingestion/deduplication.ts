@@ -1,6 +1,8 @@
 import type { ParsedTransaction } from "../../parsers/types";
+import { compareCrossSourceTransactions } from "./compare-cross-source";
 
 import type {
+    IngestionSource,
     DeduplicationEvidence,
     DeduplicationResult,
     FingerprintMatch,
@@ -14,6 +16,7 @@ interface DeduplicationInput {
   parsed: ParsedTransaction;
   accounts: ReadyTransactionAccounts;
   evidence: DeduplicationEvidence;
+  source?: IngestionSource;
 }
 
 export function normalizeTransactionReference(
@@ -107,7 +110,44 @@ function normalizeParty(value: string | null): string | null {
 function referenceTransactionMatches(
   existing: ReferenceTransaction,
   parsed: ParsedTransaction,
+  source?: IngestionSource,
 ): boolean {
+  // The calling branch already verified the resolved account and reference.
+  if (source && existing.source) {
+    const comparison = compareCrossSourceTransactions({
+      accountId: existing.accountId,
+      source: existing.source,
+      reference: existing.reference,
+      operation: existing.operation,
+      direction: existing.direction,
+      amount: existing.amount,
+      fee: existing.isFeeKnown ? existing.fee : null,
+      currency: existing.currency,
+      balanceAfter: existing.balanceAfter,
+      transactedAt: existing.transactedAt,
+      isTimestampEstimated: existing.isTimestampEstimated,
+      counterpartyIdentifier: existing.counterpartyIdentifier ?? null,
+      paymentAccountReference: existing.paymentAccountReference ?? null,
+    }, {
+      accountId: existing.accountId,
+      source,
+      reference: parsed.reference,
+      operation: parsed.operation,
+      direction: parsed.direction,
+      amount: parsed.amount,
+      fee: parsed.fee,
+      currency: parsed.currency,
+      balanceAfter: parsed.balanceAfter,
+      transactedAt: parsed.transactedAt,
+      isTimestampEstimated: parsed.isTimestampEstimated ?? false,
+      counterpartyIdentifier: parsed.counterpartyIdentifier,
+      paymentAccountReference: parsed.paymentAccountReference,
+    });
+    if (comparison.status !== "NOT_APPLICABLE") {
+      return comparison.status === "MATCH";
+    }
+  }
+  // Existing strict rules for all other source pairs.
   if (
     existing.amount !== parsed.amount ||
     existing.direction !== parsed.direction ||
@@ -166,6 +206,7 @@ function findMatchingTransfer(
   parsed: ParsedTransaction,
   accounts: ReadyTransactionAccounts,
   existingTransactions: ReferenceTransaction[],
+  source?: IngestionSource,
 ): ReferenceTransaction | null {
   const related = parsed.relatedAccount;
 
@@ -209,7 +250,9 @@ function findMatchingTransfer(
     !primary.transferGroupId ||
     primary.transferGroupId !== secondary.transferGroupId ||
     !primary.importRecordId ||
-    primary.importRecordId !== secondary.importRecordId
+    primary.importRecordId !== secondary.importRecordId ||
+    (primary.source && secondary.source && primary.source !== secondary.source) ||
+    !secondary.isFeeKnown || secondary.fee !== 0
   ) {
     return null;
   }
@@ -237,7 +280,7 @@ function findMatchingTransfer(
     return null;
   }
 
-  if (!referenceTransactionMatches(primary, parsed)) {
+  if (!referenceTransactionMatches(primary, parsed, source)) {
     return null;
   }
 
@@ -260,9 +303,11 @@ function findMatchingTransfer(
     // Account display names may have been edited
     // since the original import.
     counterparty: null,
+    counterpartyIdentifier: null,
+    paymentAccountReference: null,
   };
 
-  if (!referenceTransactionMatches(secondary, expectedRelated)) {
+  if (!referenceTransactionMatches(secondary, expectedRelated, source)) {
     return null;
   }
 
@@ -278,6 +323,7 @@ export function checkDeduplication({
   parsed,
   accounts,
   evidence,
+  source,
 }: DeduplicationInput): DeduplicationResult {
   const reference = normalizeTransactionReference(parsed.reference);
 
@@ -327,6 +373,7 @@ export function checkDeduplication({
         parsed,
         accounts,
         referenceTransactions,
+        source,
       );
 
       if (matchingTransfer) {
@@ -352,8 +399,9 @@ export function checkDeduplication({
       referenceFacilityImportIds.length === 0 &&
       existing &&
       existing.accountId === primaryId &&
+      existing.transferGroupId === null &&
       normalizeTransactionReference(existing.reference) === reference &&
-      referenceTransactionMatches(existing, parsed)
+      referenceTransactionMatches(existing, parsed, source)
     ) {
       return {
         status: "DUPLICATE",

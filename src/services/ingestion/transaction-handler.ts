@@ -1,9 +1,9 @@
 import type {
-    MessageImportSource,
     ParsedTransaction,
 } from "../../parsers/types";
 
 import type {
+    IngestionSource,
     ClassifiedImportSuccess,
     ReadyTransactionAccounts,
     TransactionPreparationResult,
@@ -18,7 +18,7 @@ interface PrepareTransactionInput {
   parsed: ParsedTransaction;
   accounts: ReadyTransactionAccounts;
   classification: ClassifiedImportSuccess;
-  source: MessageImportSource;
+  source: IngestionSource;
 }
 
 function invalid(message: string): TransferPreparationFailure {
@@ -65,6 +65,14 @@ export function prepareOrdinaryTransaction({
     case "BUY_GOODS":
     case "PAY_BILL":
     case "BUY_AIRTIME":
+      break;
+
+    case "WITHDRAW_CASH":
+      // Statement MVP: record the wallet debit, not an invented cash asset
+      // or an automatically classified expense.
+      if (source !== "STATEMENT" || classification.type !== "UNKNOWN") {
+        return invalid("Cash withdrawals require explicit accounting review.");
+      }
       break;
 
     default:

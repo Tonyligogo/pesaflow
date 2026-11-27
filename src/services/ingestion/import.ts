@@ -1,73 +1,53 @@
 import * as Crypto from "expo-crypto";
-
 import type { DrizzleDatabase } from "../../db/client";
-
 import { parseTransactionMessage } from "../../parsers";
-
+import { getStatementImportWindow, isWithinStatementImportWindow } from "../../parsers/statements/import-window";
 import { createMessageFingerprint } from "./fingerprint";
+import { createStatementFingerprint } from "./statement-fingerprint";
+import { persistParsedImport, type PersistenceInput } from "./persistence";
+import type { ImportMessageInput, ImportStatementInput, ImportResult } from "./types";
 
-import { persistParsedImport } from "./persistence";
+function sha256(value: string): Promise<string> {
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value, {
+    encoding: Crypto.CryptoEncoding.HEX,
+  });
+}
 
-import type { ImportMessageInput, ImportResult } from "./types";
+function persistImportSafely(db: DrizzleDatabase, preparation: PersistenceInput): ImportResult {
+  try {
+    return persistParsedImport(db, preparation);
+  } catch {
+    if (__DEV__) console.warn("[Ingestion] Database import failed");
+    return { status: "FAILED", code: "DATABASE_ERROR", message: "The transaction could not be saved. Please retry the import." };
+  }
+}
 
-/**
- * Import a supported financial transaction message.
- *
- * The entire operation runs locally on the device.
- */
-export async function importTransactionMessage(
+export async function importTransactionMessage(db: DrizzleDatabase, input: ImportMessageInput): Promise<ImportResult> {
+  try {
+    const parsed = parseTransactionMessage(input.message, input.options?.provider);
+    if (!parsed.success) return { status: "FAILED", code: parsed.code, message: parsed.message };
+    const fingerprint = await createMessageFingerprint(input.message.content, sha256);
+    return persistImportSafely(db, { input, parsed: parsed.transaction, fingerprint });
+  } catch {
+    return { status: "FAILED", code: "IMPORT_FAILED", message: "The transaction message could not be processed." };
+  }
+}
+
+/** Import one already mapped statement transaction; never synthesize an SMS. */
+export async function importStatementTransaction(
   db: DrizzleDatabase,
-  input: ImportMessageInput,
+  input: ImportStatementInput,
+  now: Date = new Date(),
 ): Promise<ImportResult> {
   try {
-    // 1. Parse the incoming message.
-    const parsed = parseTransactionMessage(
-      input.message,
-      input.options?.provider,
-    );
-
-    if (!parsed.success) {
-      return {
-        status: "FAILED",
-        code: parsed.code,
-        message: parsed.message,
-      };
-    }
-
-    // 2. Calculate the stable message fingerprint.
-    const fingerprint = await createMessageFingerprint(
-      input.message.content,
-      (value) =>
-        Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value, {
-          encoding: Crypto.CryptoEncoding.HEX,
-        }),
-    );
-
-    // 3. Perform all database operations atomically.
-    try {
-      return persistParsedImport(db, {
-        input,
-        parsed: parsed.transaction,
-        fingerprint,
-      });
-    } catch {
-      // Do not log raw messages, financial records
-      // or SQL parameters.
-      if (__DEV__) {
-        console.warn("[Ingestion] Database import failed");
-      }
-
-      return {
-        status: "FAILED",
-        code: "DATABASE_ERROR",
-        message: "The transaction could not be saved. Please retry the import.",
-      };
-    }
+    const { transaction: parsed, options } = input;
+    if (!options.accountId.trim()) return { status: "FAILED", code: "INVALID_ACCOUNT", message: "Select the M-Pesa wallet for this statement." };
+    if (parsed.creditFacility) return { status: "REVIEW_REQUIRED", reason: "UNSUPPORTED_ACCOUNTING_OPERATION", parsedTransaction: parsed, message: "Credit facility statement imports are deferred." };
+    if (parsed.relatedAccount && !options.relatedAccountId?.trim()) return { status: "REVIEW_REQUIRED", reason: "RELATED_ACCOUNT_NOT_FOUND", parsedTransaction: parsed, message: "Select the related savings or investment account." };
+    if (!isWithinStatementImportWindow(parsed.transactedAt, getStatementImportWindow(now))) return { status: "FAILED", code: "IMPORT_FAILED", message: "This transaction is outside the statement import window." };
+    const fingerprint = await createStatementFingerprint(input, sha256);
+    return persistImportSafely(db, { input: { source: "STATEMENT", options }, parsed, fingerprint });
   } catch {
-    return {
-      status: "FAILED",
-      code: "IMPORT_FAILED",
-      message: "The transaction message could not be processed.",
-    };
+    return { status: "FAILED", code: "IMPORT_FAILED", message: "The statement transaction could not be processed." };
   }
 }

@@ -212,20 +212,15 @@ export default function HomeScreen() {
           title="View all transactions"
           onPress={() => router.navigate("/(tabs)/activity")}
         />
+        <Button
+          title="Import M-Pesa statement"
+          onPress={() => router.push("/import-statement")}
+        />
       </Section>
       {__DEV__ && (
         <Button
           title="Test Shortcuts integration"
           onPress={() => router.push("/shortcuts-test")}
-        />
-      )}
-
-      {__DEV__ && (
-        <Button
-          title="Test PDF statement import"
-          onPress={() => {
-            router.push("/statement-test");
-          }}
         />
       )}
     </Page>

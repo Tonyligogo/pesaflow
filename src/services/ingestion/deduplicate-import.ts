@@ -1,7 +1,7 @@
 import * as Crypto from "expo-crypto";
 
 import type { DatabaseReader } from "../../db/client";
-import type { ParsedTransaction } from "../../parsers/types";
+import type { MessageImportSource, ParsedTransaction } from "../../parsers/types";
 
 import {
   getFacilityAccountsForImport,
@@ -145,6 +145,7 @@ export async function deduplicateImport(
   content: string,
   parsed: ParsedTransaction,
   resolution: TransactionAccountResolution,
+  source: MessageImportSource = "SMS",
 ): Promise<DeduplicationResult> {
   const accounts = requireReadyAccounts(resolution);
 
@@ -161,5 +162,6 @@ export async function deduplicateImport(
     parsed,
     accounts,
     evidence,
+    source,
   });
 }

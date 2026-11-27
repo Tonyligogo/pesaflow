@@ -39,6 +39,27 @@ export interface ImportMessageInput {
   options?: ImportMessageOptions;
 }
 
+/** Sources handled by the shared import engine (not manual entries). */
+export type IngestionSource = Exclude<Transaction["source"], "MANUAL">;
+
+export type ImportStatementOptions = Omit<
+  ImportMessageOptions,
+  "accountId" | "provider" | "allowAccountCreation"
+> & { accountId: string };
+
+export interface ImportStatementInput {
+  transaction: ParsedTransaction;
+  options: ImportStatementOptions;
+}
+
+export interface StatementPersistenceInput {
+  source: "STATEMENT";
+  options: ImportStatementOptions;
+}
+
+// Preserve the original message input contract for existing callers.
+export type ParsedImportInput = ImportMessageInput | StatementPersistenceInput;
+
 export interface ImportSuccess {
   status: "IMPORTED";
 
@@ -247,7 +268,9 @@ export type ReferenceTransaction = Pick<
   | "transactedAt"
   | "isTimestampEstimated"
   | "transferGroupId"
->;
+> & Partial<Pick<Transaction, "source" | "counterpartyIdentifier" | "paymentAccountReference">>;
+// Optional only for older pure-deduplication fixtures. The production query
+// selects full Transaction rows and supplies all three fields.
 
 export interface FingerprintMatch {
   importRecord: ImportRecord;

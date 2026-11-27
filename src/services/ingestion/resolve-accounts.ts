@@ -9,7 +9,7 @@ import { getWalletIdsForFacility } from "../../db/queries/credit-facility-observ
 
 import { resolveTransactionAccounts } from "./account-resolver";
 
-import type { ImportMessageInput, TransactionAccountResolution } from "./types";
+import type { ParsedImportInput, TransactionAccountResolution } from "./types";
 
 /**
  * Resolve accounts using the current database state.
@@ -20,7 +20,7 @@ import type { ImportMessageInput, TransactionAccountResolution } from "./types";
 export function resolveAccountsForImport(
   db: DatabaseReader,
   parsed: ParsedTransaction,
-  input: ImportMessageInput,
+  input: ParsedImportInput,
 ): TransactionAccountResolution {
   // Include archived accounts.
   const existingAccounts = db.select().from(accounts).all();
@@ -28,8 +28,10 @@ export function resolveAccountsForImport(
   const resolution = resolveTransactionAccounts(
     existingAccounts,
     parsed,
-    input.options,
-    input.message.accountId,
+    "message" in input
+      ? input.options
+      : { ...input.options, provider: "MPESA", allowAccountCreation: false },
+    "message" in input ? input.message.accountId : undefined,
   );
 
   if (resolution.relatedRole !== "CREDIT_FACILITY" || !resolution.related) {

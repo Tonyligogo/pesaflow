@@ -48,7 +48,8 @@ import type {
     ClassifiedImportSuccess,
     FinancialPreparationResult,
     ImportFailure,
-    ImportMessageInput,
+    ParsedImportInput,
+    IngestionSource,
     ImportResult,
     ImportReviewRequired,
     MerchantResolution,
@@ -58,8 +59,8 @@ import type {
 
 type CreateId = () => string;
 
-interface PersistenceInput {
-  input: ImportMessageInput;
+export interface PersistenceInput {
+  input: ParsedImportInput;
   parsed: ParsedTransaction;
   fingerprint: string;
 }
@@ -128,7 +129,7 @@ function prepareFinancialEntries(
   parsed: ParsedTransaction,
   accounts: ReadyTransactionAccounts,
   classification: ClassifiedImportSuccess,
-  input: ImportMessageInput,
+  source: IngestionSource,
 ): FinancialPreparationResult {
   if (accounts.relatedRole === "CREDIT_FACILITY") {
     return prepareFulizaEvent({
@@ -143,7 +144,7 @@ function prepareFinancialEntries(
       parsed,
       accounts,
       classification,
-      source: input.message.source,
+      source,
     });
   }
 
@@ -151,7 +152,7 @@ function prepareFinancialEntries(
     parsed,
     accounts,
     classification,
-    source: input.message.source,
+    source,
   });
 }
 
@@ -227,6 +228,24 @@ function persistWithinTransaction(
   { input, parsed, fingerprint }: PersistenceInput,
   createId: CreateId,
 ): ImportResult {
+  const source: IngestionSource = "message" in input ? input.message.source : input.source;
+  const sourceIdentifier = "message" in input ? input.message.sourceIdentifier ?? null : null;
+
+  if (!("message" in input)) {
+    if (!input.options.accountId.trim() || parsed.provider !== "MPESA") {
+      return failure("INVALID_ACCOUNT", "Select the M-Pesa wallet for this statement.");
+    }
+    if (parsed.creditFacility) {
+      return reviewRequired(parsed, "UNSUPPORTED_ACCOUNTING_OPERATION", "Credit facility statement imports are deferred.");
+    }
+    if (parsed.relatedAccount && !input.options.relatedAccountId?.trim()) {
+      return reviewRequired(parsed, "RELATED_ACCOUNT_NOT_FOUND", "Select the related savings or investment account.");
+    }
+    if (!parsed.relatedAccount && input.options.relatedAccountId !== undefined) {
+      return failure("INVALID_ACCOUNT", "An ordinary statement transaction does not use a related account.");
+    }
+  }
+
   // 1. Resolve financial accounts using the
   // latest state of the database.
   const resolution = resolveAccountsForImport(db, parsed, input);
@@ -252,6 +271,27 @@ function persistWithinTransaction(
 
   const readyAccounts = requireReadyAccounts(resolution);
 
+  // Never materialize an implicitly discovered statement account.
+  if (!("message" in input)) {
+    if (readyAccounts.primary.status !== "RESOLVED" ||
+        readyAccounts.primary.account.id !== input.options.accountId ||
+        readyAccounts.primary.account.provider !== "MPESA" ||
+        readyAccounts.primary.account.type !== "MOBILE_MONEY" ||
+        readyAccounts.primary.account.isArchived ||
+        readyAccounts.primary.account.currency !== parsed.currency) {
+      return failure("INVALID_ACCOUNT", "The selected statement wallet is incompatible.");
+    }
+    if (parsed.relatedAccount &&
+        (readyAccounts.related?.status !== "RESOLVED" ||
+         readyAccounts.related.account.id !== input.options.relatedAccountId ||
+         readyAccounts.related.account.id === readyAccounts.primary.account.id ||
+         readyAccounts.related.account.provider !== parsed.relatedAccount.provider ||
+         readyAccounts.related.account.isArchived ||
+         readyAccounts.related.account.currency !== parsed.currency)) {
+      return failure("INVALID_ACCOUNT", "The selected related statement account is incompatible.");
+    }
+  }
+
   // 2. Check duplicate evidence inside the
   // same database transaction.
   const evidence = getDeduplicationEvidence(
@@ -266,6 +306,7 @@ function persistWithinTransaction(
     parsed,
     accounts: readyAccounts,
     evidence,
+    source,
   });
 
   if (deduplication.status === "DUPLICATE") {
@@ -296,7 +337,7 @@ function persistWithinTransaction(
     parsed,
     readyAccounts,
     classification,
-    input,
+    source,
   );
 
   if (preparation.status === "UNSUPPORTED_ACCOUNTING_OPERATION") {
@@ -334,10 +375,10 @@ function persistWithinTransaction(
     .values({
       id: createId(),
 
-      source: input.message.source,
+      source,
       provider: parsed.provider,
 
-      sourceIdentifier: input.message.sourceIdentifier ?? null,
+      sourceIdentifier,
 
       reference: normalizeTransactionReference(parsed.reference),
 

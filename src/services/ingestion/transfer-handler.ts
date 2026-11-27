@@ -1,9 +1,9 @@
 import type {
-    MessageImportSource,
     ParsedTransaction,
 } from "../../parsers/types";
 
 import type {
+    IngestionSource,
     ClassifiedImportSuccess,
     ReadyAccountResolution,
     ReadyTransactionAccounts,
@@ -18,7 +18,7 @@ interface PrepareTransferInput {
   parsed: ParsedTransaction;
   accounts: ReadyTransactionAccounts;
   classification: ClassifiedImportSuccess;
-  source: MessageImportSource;
+  source: IngestionSource;
 }
 
 function invalid(message: string): TransferPreparationFailure {
