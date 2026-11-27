@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -27,6 +27,7 @@ import {
 
 import { normalizeMPesaStatementRows } from "@/parsers/statements/mpesa/normalize-rows";
 
+import { mapMPesaStatementTransactions } from "@/parsers/statements/mpesa";
 import type { StatementNormalizationResult } from "@/parsers/statements/types";
 
 export default function StatementTestScreen() {
@@ -200,6 +201,30 @@ export default function StatementTestScreen() {
         text: result.text,
       })
     : null;
+
+  const mappingReport = useMemo(() => {
+    if (!normalizationResult) {
+      return null;
+    }
+
+    return mapMPesaStatementTransactions(normalizationResult.transactions);
+  }, [normalizationResult]);
+
+  const operationCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+
+    if (!mappingReport) {
+      return counts;
+    }
+
+    for (const item of mappingReport.mapped) {
+      const operation = item.transaction.operation;
+
+      counts[operation] = (counts[operation] ?? 0) + 1;
+    }
+
+    return counts;
+  }, [mappingReport]);
 
   return (
     <ScrollView
@@ -443,35 +468,6 @@ export default function StatementTestScreen() {
 
           <Text style={styles.sectionTitle}>Transaction preview</Text>
 
-          {normalizationResult.transactions.slice(0, 10).map((transaction) => (
-            <View key={transaction.reference} style={styles.positionedLine}>
-              <Text style={{ fontWeight: "600" }}>{transaction.reference}</Text>
-
-              <Text>{transaction.description}</Text>
-
-              <Text>{transaction.transactedAt.toISOString()}</Text>
-
-              <Text>Direction: {transaction.direction}</Text>
-
-              <Text>Amount: KES {(transaction.amount / 100).toFixed(2)}</Text>
-
-              <Text>
-                Fee:{" "}
-                {transaction.fee === null
-                  ? "Unknown"
-                  : `KES ${(transaction.fee / 100).toFixed(2)}`}
-              </Text>
-
-              <Text>Fee evidence: {transaction.feeEvidence}</Text>
-
-              <Text>
-                Balance: KES {(transaction.balanceAfter / 100).toFixed(2)}
-              </Text>
-
-              <Text>Source rows: {transaction.sourceRows.length}</Text>
-            </View>
-          ))}
-
           {normalizationResult.issues.length > 0 && (
             <>
               <Text style={styles.sectionTitle}>Normalization issues</Text>
@@ -519,6 +515,63 @@ export default function StatementTestScreen() {
             onPress={clearResult}
             disabled={isLoading}
           />
+        </View>
+      )}
+
+      {mappingReport && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Transaction classification</Text>
+
+          <Text>Eligible transactions: {mappingReport.total}</Text>
+
+          <Text>Successfully mapped: {mappingReport.mapped.length}</Text>
+
+          <Text>
+            Mapped but needs review: {mappingReport.mappedNeedsReview}
+          </Text>
+
+          <Text>Mapping issues: {mappingReport.issues.length}</Text>
+
+          <Text style={styles.sectionTitle}>Operations breakdown</Text>
+
+          {Object.entries(operationCounts)
+            .sort((a, b) => b[1] - a[1])
+            .map(([operation, count]) => (
+              <View
+                key={operation}
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  paddingVertical: 5,
+                }}
+              >
+                <Text>{operation}</Text>
+                <Text>{count}</Text>
+              </View>
+            ))}
+
+          {mappingReport.issues.length > 0 && (
+            <>
+              <Text style={styles.sectionTitle}>Mapping issues</Text>
+
+              {mappingReport.issues.map((issue) => (
+                <View
+                  key={issue.source.reference}
+                  style={styles.positionedLine}
+                >
+                  <Text>{issue.source.reference}</Text>
+
+                  <Text style={styles.error}>{issue.reason}</Text>
+
+                  <Text>{issue.message}</Text>
+
+                  <Text selectable>{issue.source.description}</Text>
+
+                  <Text>Direction: {issue.source.direction}</Text>
+                </View>
+              ))}
+            </>
+          )}
         </View>
       )}
     </ScrollView>
