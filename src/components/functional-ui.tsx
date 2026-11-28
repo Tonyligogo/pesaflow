@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 
 import {
-    ActivityIndicator,
-    Button,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Button,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import type { Transaction } from "../db/schema";
@@ -78,59 +79,70 @@ export function TransactionRow({
   transaction,
   accountName,
   categoryName,
+  onPress,
 }: {
   transaction: Transaction;
   accountName?: string;
   categoryName?: string;
+  onPress?: () => void;
 }) {
   const isCredit = transaction.direction === "CREDIT";
 
   const signedAmount = isCredit ? transaction.amount : -transaction.amount;
 
   return (
-    <View style={styles.transaction}>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ fontWeight: "600" }}>
-          {transaction.counterparty ??
-            transaction.description ??
-            transaction.operation.replace(/_/g, " ")}
-        </Text>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? "button" : undefined}
+    >
+      {/* Existing transaction row content */}
+      <View style={styles.transaction}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontWeight: "600" }}>
+            {transaction.counterparty ??
+              transaction.description ??
+              transaction.operation.replace(/_/g, " ")}{" "}
+          </Text>
 
-        <Text style={styles.muted}>
-          {accountName ?? "Account"}
-          {" · "}
-          {categoryName ?? transaction.type}
-        </Text>
+          <Text style={styles.muted}>
+            {accountName ?? "Account"}
+            {" · "}
+            {categoryName ?? transaction.type}
+          </Text>
 
-        <Text style={styles.muted}>
-          {transaction.transactedAt.toLocaleString()}
-        </Text>
+          <Text style={styles.muted}>
+            {transaction.transactedAt.toLocaleString()}
+          </Text>
 
-        {transaction.needsReview && (
-          <Text style={{ color: "#B45309" }}>Needs review</Text>
-        )}
+          {transaction.needsReview && (
+            <Text style={{ color: "#B45309" }}>Needs review</Text>
+          )}
+        </View>
+
+        <View style={{ alignItems: "flex-end" }}>
+          <Text
+            style={{
+              fontWeight: "600",
+              color: isCredit ? "#15803D" : "#111827",
+            }}
+          >
+            {isCredit ? "+" : ""}
+            {formatMoney(signedAmount)}
+          </Text>
+
+          {transaction.fee > 0 && (
+            <Text style={styles.muted}>
+              Fee: {formatMoney(transaction.fee)}
+            </Text>
+          )}
+
+          {!transaction.isFeeKnown && (
+            <Text style={styles.muted}>Fee unknown</Text>
+          )}
+        </View>
       </View>
-
-      <View style={{ alignItems: "flex-end" }}>
-        <Text
-          style={{
-            fontWeight: "600",
-            color: isCredit ? "#15803D" : "#111827",
-          }}
-        >
-          {isCredit ? "+" : ""}
-          {formatMoney(signedAmount)}
-        </Text>
-
-        {transaction.fee > 0 && (
-          <Text style={styles.muted}>Fee: {formatMoney(transaction.fee)}</Text>
-        )}
-
-        {!transaction.isFeeKnown && (
-          <Text style={styles.muted}>Fee unknown</Text>
-        )}
-      </View>
-    </View>
+    </Pressable>
   );
 }
 

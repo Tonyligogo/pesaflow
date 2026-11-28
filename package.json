@@ -4,6 +4,7 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.0.29",
+    "@react-native-vector-icons/ant-design": "^14.0.0",
     "@tanstack/react-query": "^5.108.4",
     "drizzle-orm": "^0.45.4",
     "expo": "~58.0.26",

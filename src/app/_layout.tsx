@@ -1,10 +1,9 @@
-import { Stack } from "expo-router";
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { DatabaseProvider } from "@/db/provider";
 import { AutomaticImportsProvider } from "@/providers/AutomaticImportsProvider";
 import { AppThemeProvider } from "@/theme";
+import RootNavigator from "./root-navigator";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,45 +25,7 @@ export default function RootLayout() {
       <DatabaseProvider>
         <QueryClientProvider client={queryClient}>
           <AutomaticImportsProvider>
-            <Stack>
-              <Stack.Screen name="index" options={{ headerShown: false }} />
-
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-
-              <Stack.Screen
-                name="import-messages"
-                options={{
-                  title: "Import messages",
-                  headerShown: true,
-                  headerTransparent: false,
-                  headerBackButtonDisplayMode: "minimal",
-                }}
-              />
-              <Stack.Screen
-                name="shortcuts-test"
-                options={{
-                  title: "Shortcutr tests",
-                  headerShown: true,
-                  headerTransparent: false,
-                  headerBackButtonDisplayMode: "minimal",
-                }}
-              />
-              <Stack.Screen
-                name="pending-imports"
-                options={{
-                  title: "Automatic imports",
-                  headerShown: true,
-                  headerTransparent: false,
-                }}
-              />
-              <Stack.Screen
-                name="import-statement"
-                options={{
-                  title: "Import statement",
-                  headerTransparent: false,
-                }}
-              />
-            </Stack>
+            <RootNavigator />
           </AutomaticImportsProvider>
         </QueryClientProvider>
       </DatabaseProvider>

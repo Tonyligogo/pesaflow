@@ -16,6 +16,7 @@ import {
   TransactionRow,
   money,
 } from "@/components/functional-ui";
+import { UncategorizedCard } from "@/components/transactions/UncategorizedCard";
 import { useAutomaticImports } from "@/providers/AutomaticImportsProvider";
 
 export default function HomeScreen() {
@@ -134,6 +135,8 @@ export default function HomeScreen() {
         onPress={() => router.push("/import-messages")}
       />
 
+      <UncategorizedCard />
+
       {automaticImports.available && (
         <Section title="Automatic imports">
           <InfoRow label="Shortcuts integration" value="Available" />
@@ -204,6 +207,14 @@ export default function HomeScreen() {
               transaction={item.transaction}
               accountName={item.account.name}
               categoryName={item.category?.name}
+              onPress={() =>
+                router.push({
+                  pathname: "/transaction/[id]",
+                  params: {
+                    id: item.transaction.id,
+                  },
+                })
+              }
             />
           ))
         )}

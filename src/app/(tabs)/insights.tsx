@@ -2,20 +2,21 @@ import { useState } from "react";
 import { Button, Text, View } from "react-native";
 
 import {
-    useFinancialSummary,
-    useSpendingByCategory,
+  useFinancialSummary,
+  useSpendingByCategory,
 } from "@/hooks/useAnalytics";
 
 import { getMonthRange } from "@/utils/dates";
 
 import {
-    ErrorState,
-    InfoRow,
-    LoadingState,
-    money,
-    Page,
-    Section,
+  ErrorState,
+  InfoRow,
+  LoadingState,
+  money,
+  Page,
+  Section,
 } from "@/components/functional-ui";
+import { AccountTrends } from "@/components/insights/AccountTrends";
 
 export default function InsightsScreen() {
   const [selectedMonth, setSelectedMonth] = useState(new Date());
@@ -148,6 +149,7 @@ export default function InsightsScreen() {
           ))
         )}
       </Section>
+      <AccountTrends />
     </Page>
   );
 }

@@ -8,6 +8,7 @@ import { accounts, creditFacilityObservations } from "../../db/schema";
 import { getWalletIdsForFacility } from "../../db/queries/credit-facility-observations";
 
 import { resolveTransactionAccounts } from "./account-resolver";
+import { enforceSingleAccountResolution } from "./single-account-policy";
 
 import type { ParsedImportInput, TransactionAccountResolution } from "./types";
 
@@ -25,7 +26,7 @@ export function resolveAccountsForImport(
   // Include archived accounts.
   const existingAccounts = db.select().from(accounts).all();
 
-  const resolution = resolveTransactionAccounts(
+  const proposed = resolveTransactionAccounts(
     existingAccounts,
     parsed,
     "message" in input
@@ -33,6 +34,14 @@ export function resolveAccountsForImport(
       : { ...input.options, provider: "MPESA", allowAccountCreation: false },
     "message" in input ? input.message.accountId : undefined,
   );
+
+  const resolution: TransactionAccountResolution = {
+    ...proposed,
+    primary: enforceSingleAccountResolution(existingAccounts, proposed.primary),
+    related: proposed.related
+      ? enforceSingleAccountResolution(existingAccounts, proposed.related)
+      : null,
+  };
 
   if (resolution.relatedRole !== "CREDIT_FACILITY" || !resolution.related) {
     return resolution;
@@ -44,6 +53,10 @@ export function resolveAccountsForImport(
       : null;
 
   const related = resolution.related;
+
+  if (related.status !== "RESOLVED" && related.status !== "CREATION_REQUIRED") {
+    return resolution;
+  }
 
   // Prevent an existing Fuliza facility from
   // being associated with a different wallet.

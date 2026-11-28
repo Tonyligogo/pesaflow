@@ -50,6 +50,7 @@
       ],
       "expo-secure-store",
       "expo-dev-client",
+      "@react-native-vector-icons/ant-design",
       [
         "expo-local-authentication",
         {
