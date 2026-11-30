@@ -32,9 +32,6 @@ export const MPESA_PATTERNS = {
 
   trailingPhone: /\s+((?:\+254|254|0)[17][\d*]{8})$/,
 
-  // buyAirtime:
-  //   /You\s+bought\s+(?:Ksh|KES)\.?\s*[\d,.]+\s+of\s+airtime\s+on\s+\d{1,2}\//i,
-
   buyAirtime:
     /\b(?:You\s+)?bought\s+(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)\s+(?:of\s+)?airtime(?:\s+for\s+(.+?))?(?=\s+on\s+\d{1,2}\/\d{1,2}\/\d{2,4}\b)/i,
 };

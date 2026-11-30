@@ -1,13 +1,11 @@
-import type {
-    ParsedTransaction,
-} from "../../parsers/types";
+import type { ParsedTransaction } from "../../parsers/types";
 
 import type {
-    IngestionSource,
-    ClassifiedImportSuccess,
-    ReadyTransactionAccounts,
-    TransactionPreparationResult,
-    TransferPreparationFailure,
+  ClassifiedImportSuccess,
+  IngestionSource,
+  ReadyTransactionAccounts,
+  TransactionPreparationResult,
+  TransferPreparationFailure,
 } from "./types";
 
 import { normalizeTransactionReference } from "./deduplication";
@@ -209,7 +207,16 @@ export function prepareOrdinaryTransaction({
 
         description: parsed.description,
 
-        notes: null,
+        notes:
+          parsed.assistedRecoveryFields === undefined
+            ? null
+            : `Assisted import. Supplied fields: ${
+                parsed.assistedRecoveryFields.join(", ") || "none"
+              }.${
+                parsed.isTimestampEstimated
+                  ? " Time estimated from message capture."
+                  : ""
+              }`,
         balanceAfter: parsed.balanceAfter,
         reversalOfId: null,
 

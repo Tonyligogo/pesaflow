@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 
 import { useAppTheme } from "@/theme";
+import { useAppearancePreference } from "@/theme/appearance";
 import {
   DarkTheme,
   DefaultTheme,
@@ -9,7 +10,10 @@ import {
 } from "expo-router";
 
 export default function RootNavigator() {
-  const { colors, isDark } = useAppTheme();
+  const { colors } = useAppTheme();
+
+  const { mode } = useAppearancePreference();
+  const isDark = mode === "dark";
 
   const baseTheme = isDark ? DarkTheme : DefaultTheme;
 
@@ -49,6 +53,14 @@ export default function RootNavigator() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
 
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+
+        <Stack.Screen
+          name="onboarding"
+          options={{
+            headerShown: false,
+            gestureEnabled: false,
+          }}
+        />
 
         <Stack.Screen
           name="import-messages"
@@ -102,8 +114,14 @@ export default function RootNavigator() {
             headerTransparent: false,
           }}
         />
+        <Stack.Screen
+          name="settings"
+          options={{
+            title: "Settings",
+            headerShown: true,
+          }}
+        />
       </Stack>
-
       <StatusBar style={isDark ? "light" : "dark"} />
     </NavigationThemeProvider>
   );

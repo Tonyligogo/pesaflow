@@ -1,11 +1,11 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import { useColorScheme } from "react-native";
 
 import { darkColors, lightColors } from "./colors";
 
 import { layout, radius, spacing, typography } from "./tokens";
 
+import { useAppearancePreference } from "./appearance";
 import type { AppTheme } from "./types";
 
 const sharedTokens = {
@@ -38,7 +38,7 @@ interface AppThemeProviderProps {
 }
 
 export function AppThemeProvider({ children }: AppThemeProviderProps) {
-  const colorScheme = useColorScheme();
+  const { mode: colorScheme } = useAppearancePreference();
 
   const theme = colorScheme === "dark" ? darkTheme : lightTheme;
 

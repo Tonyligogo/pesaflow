@@ -1,24 +1,21 @@
+import AntDesign from "@react-native-vector-icons/ant-design";
+import { Stack } from "expo-router";
 import { useState } from "react";
-
 import {
-    ActivityIndicator,
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
-
-import type { Transaction } from "@/db/schema";
-
-import type { UncategorizedTransaction } from "@/db/queries/uncategorized-transactions";
-
-import { useUncategorizedTransactions } from "@/hooks/useUncategorizedTransactions";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CategorySheet } from "@/components/transactions/CategorySheet";
-
+import type { UncategorizedTransaction } from "@/db/queries/uncategorized-transactions";
+import type { Transaction } from "@/db/schema";
+import { useUncategorizedTransactions } from "@/hooks/useUncategorizedTransactions";
 import { useAppTheme } from "@/theme/provider";
-import AntDesign from "@react-native-vector-icons/ant-design";
 
 function formatLabel(value: string): string {
   return value
@@ -26,10 +23,7 @@ function formatLabel(value: string): string {
     .replace(/_/g, " ")
     .replace(/^./, (char) => char.toUpperCase());
 }
-
 function formatMoney(transaction: Transaction): string {
-  const isCredit = transaction.direction === "CREDIT";
-
   const amount = new Intl.NumberFormat("en-KE", {
     style: "currency",
     currency: transaction.currency,
@@ -37,10 +31,8 @@ function formatMoney(transaction: Transaction): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(transaction.amount / 100);
-
-  return `${isCredit ? "+" : "−"}${amount}`;
+  return `${transaction.direction === "CREDIT" ? "+" : "−"}${amount}`;
 }
-
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-KE", {
     day: "numeric",
@@ -51,85 +43,67 @@ function formatDate(date: Date): string {
     timeZone: "Africa/Nairobi",
   }).format(date);
 }
-
 function UncategorizedRow({
   item,
   onPress,
+  first,
+  last,
 }: {
   item: UncategorizedTransaction;
   onPress: () => void;
+  first: boolean;
+  last: boolean;
 }) {
   const { colors } = useAppTheme();
-
   const { transaction, account } = item;
-
   const isCredit = transaction.direction === "CREDIT";
-
+  const isTransfer =
+    transaction.type === "TRANSFER" || !!transaction.transferGroupId;
   const displayName =
     transaction.counterparty ||
     transaction.description ||
     formatLabel(transaction.operation);
-
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Categorize ${displayName}`}
+      accessibilityLabel={`Categorize ${displayName}, ${formatMoney(transaction)}`}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.transactionRow,
+        s.row,
+        first && s.first,
+        last && s.last,
         {
           backgroundColor: pressed ? colors.surfaceSecondary : colors.surface,
-
-          borderColor: colors.border,
+          borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
         },
       ]}
     >
-      <View
-        style={[
-          styles.iconContainer,
-          {
-            backgroundColor: colors.surfaceSecondary,
-          },
-        ]}
-      >
-        <AntDesign name="tag" size={20} color={colors.textSecondary} />
+      <View style={[s.icon, { backgroundColor: colors.surfaceSecondary }]}>
+        <AntDesign name="tag" size={18} color={colors.textMuted} />
       </View>
-
-      <View style={styles.transactionInfo}>
-        <Text
-          numberOfLines={1}
-          style={[styles.transactionName, { color: colors.text }]}
-        >
+      <View style={s.rowInfo}>
+        <Text numberOfLines={1} style={[s.name, { color: colors.text }]}>
           {displayName}
         </Text>
-
-        <Text
-          numberOfLines={1}
-          style={[styles.metadata, { color: colors.textMuted }]}
-        >
-          {account.name}
-          {" · "}
+        <Text numberOfLines={2} style={[s.meta, { color: colors.textMuted }]}>
+          {account.name} · {transaction.isTimestampEstimated ? "Approx. " : ""}
           {formatDate(transaction.transactedAt)}
         </Text>
-
-        <Text style={[styles.categoryLabel, { color: colors.primary }]}>
+        <Text style={[s.category, { color: colors.primary }]}>
           Select category
         </Text>
       </View>
-
-      <View style={styles.amountContainer}>
+      <View style={s.right}>
         <Text
           style={[
-            styles.amount,
-            {
-              color: isCredit ? colors.income : colors.expense,
-            },
+            s.amount,
+            { color: isCredit && !isTransfer ? colors.income : colors.text },
           ]}
         >
           {formatMoney(transaction)}
         </Text>
-
-        <AntDesign name="right" size={16} color={colors.textMuted} />
+        <AntDesign name="right" size={12} color={colors.textMuted} />
       </View>
     </Pressable>
   );
@@ -137,148 +111,152 @@ function UncategorizedRow({
 
 export default function UncategorizedScreen() {
   const { colors } = useAppTheme();
-
+  const insets = useSafeAreaInsets();
   const query = useUncategorizedTransactions();
-
   const [selectedTransaction, setSelectedTransaction] =
     useState<Transaction | null>(null);
-
-  if (query.isPending) {
-    return (
-      <View
-        style={[
-          styles.centered,
-          {
-            backgroundColor: colors.background,
-          },
-        ]}
-      >
-        <ActivityIndicator color={colors.primary} />
-
-        <Text style={{ color: colors.textMuted }}>Loading transactions...</Text>
-      </View>
-    );
-  }
-
-  if (query.isError && !query.data) {
-    return (
-      <View
-        style={[
-          styles.centered,
-          {
-            backgroundColor: colors.background,
-          },
-        ]}
-      >
-        <Text style={{ color: colors.text }}>Could not load transactions.</Text>
-
-        <Pressable
-          onPress={() => {
-            void query.refetch();
-          }}
-        >
-          <Text style={{ color: colors.primary }}>Try again</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   const items = query.data ?? [];
-
+  const retry = () => {
+    void query.refetch();
+  };
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: colors.background,
-      }}
-    >
-      <FlatList
-        data={items}
-        keyExtractor={({ transaction }) => transaction.id}
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.list}
-        refreshing={query.isRefetching}
-        onRefresh={() => {
-          void query.refetch();
+    <View style={[s.screen, { backgroundColor: colors.background }]}>
+      <Stack.Screen
+        options={{
+          title: "Uncategorized",
+          headerShown: true,
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
         }}
-        ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
-        ListHeaderComponent={
-          <View style={styles.listHeader}>
-            <View
-              style={[
-                styles.summaryCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Text style={[styles.summaryCount, { color: colors.text }]}>
-                {items.length}
-              </Text>
-
-              <Text
-                style={{
-                  color: colors.textSecondary,
-                  fontWeight: "500",
-                }}
-              >
-                {items.length === 1
-                  ? "Transaction to categorize"
-                  : "Transactions to categorize"}
-              </Text>
-
-              <Text style={[styles.metadata, { color: colors.textMuted }]}>
-                Assign categories to better understand your finances.
-              </Text>
-            </View>
-
-            {query.isRefetchError && (
-              <Pressable
-                onPress={() => {
-                  void query.refetch();
-                }}
-              >
-                <Text style={{ color: colors.warning }}>
-                  Could not refresh transactions. Tap to retry.
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <View
-              style={[
-                styles.emptyIcon,
-                {
-                  backgroundColor: colors.primarySoft,
-                },
-              ]}
-            >
-              <AntDesign name="check-circle" size={36} color={colors.primary} />
-            </View>
-
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              You're all caught up
-            </Text>
-
-            <Text
-              style={[styles.emptyDescription, { color: colors.textMuted }]}
-            >
-              All eligible transactions have been categorized.
-            </Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <UncategorizedRow
-            item={item}
-            onPress={() => setSelectedTransaction(item.transaction)}
-          />
-        )}
       />
-
+      {query.isPending ? (
+        <View style={s.centered}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={[s.body, { color: colors.textMuted }]}>
+            Loading transactions…
+          </Text>
+        </View>
+      ) : query.isError && !query.data ? (
+        <View style={s.centered}>
+          <Text style={[s.body, { color: colors.text }]}>
+            Could not load transactions.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={retry}
+            style={[s.retry, { backgroundColor: colors.primarySoft }]}
+          >
+            <Text style={[s.category, { color: colors.primary }]}>
+              Try again
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={({ transaction }) => transaction.id}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            s.list,
+            { paddingBottom: Math.max(24, insets.bottom + 12) },
+          ]}
+          refreshing={query.isRefetching}
+          onRefresh={retry}
+          ListHeaderComponent={
+            <View style={s.header}>
+              <View
+                style={[
+                  s.summary,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={s.summaryTop}>
+                  <View style={s.rowInfo}>
+                    <Text style={[s.count, { color: colors.primary }]}>
+                      {items.length}
+                    </Text>
+                    <Text style={[s.name, { color: colors.text }]}>
+                      {items.length === 1
+                        ? "Transaction to categorize"
+                        : "Transactions to categorize"}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      s.summaryIcon,
+                      { backgroundColor: colors.primarySoft },
+                    ]}
+                  >
+                    <AntDesign name="tag" size={25} color={colors.primary} />
+                  </View>
+                </View>
+                <Text style={[s.body, { color: colors.textMuted }]}>
+                  Assign categories to improve your spending insights.
+                </Text>
+              </View>
+              {query.isRefetchError && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={retry}
+                  style={[s.retry, { backgroundColor: colors.warningSoft }]}
+                >
+                  <Text style={[s.body, { color: colors.warning }]}>
+                    Could not refresh transactions. Tap to retry.
+                  </Text>
+                </Pressable>
+              )}
+              {items.length > 0 && (
+                <Text style={[s.sectionLabel, { color: colors.textMuted }]}>
+                  NEEDS A CATEGORY
+                </Text>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={[s.empty, { backgroundColor: colors.surface }]}>
+              <View
+                style={[s.emptyIcon, { backgroundColor: colors.primarySoft }]}
+              >
+                <AntDesign
+                  name={
+                    query.isRefetchError ? "exclamation-circle" : "check-circle"
+                  }
+                  size={32}
+                  color={query.isRefetchError ? colors.warning : colors.primary}
+                />
+              </View>
+              <Text style={[s.emptyTitle, { color: colors.text }]}>
+                {query.isRefetchError
+                  ? "No cached transactions"
+                  : "You're all caught up"}
+              </Text>
+              <Text
+                style={[
+                  s.body,
+                  { color: colors.textMuted, textAlign: "center" },
+                ]}
+              >
+                {query.isRefetchError
+                  ? "Refresh to check for uncategorized transactions."
+                  : "All eligible transactions have been categorized."}
+              </Text>
+            </View>
+          }
+          renderItem={({ item, index }) => (
+            <UncategorizedRow
+              item={item}
+              first={index === 0}
+              last={index === items.length - 1}
+              onPress={() => setSelectedTransaction(item.transaction)}
+            />
+          )}
+        />
+      )}
       {selectedTransaction && (
         <CategorySheet
           key={selectedTransaction.id}
@@ -291,111 +269,90 @@ export default function UncategorizedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  list: {
-    padding: 16,
-    paddingBottom: 40,
-    flexGrow: 1,
-  },
-
-  listHeader: {
-    marginBottom: 18,
-    gap: 10,
-  },
-
-  summaryCard: {
-    padding: 20,
-    borderWidth: 1,
-    borderRadius: 14,
-    gap: 6,
-  },
-
-  summaryCount: {
-    fontSize: 34,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-
-  transactionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+const s = StyleSheet.create({
+  screen: { flex: 1 },
+  list: { paddingHorizontal: 20, paddingTop: 12, flexGrow: 1 },
+  header: { marginBottom: 12, gap: 20 },
+  summary: {
+    padding: 18,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },
-
-  iconContainer: {
-    width: 40,
-    height: 40,
+  summaryTop: { flexDirection: "row", alignItems: "center", gap: 14 },
+  summaryIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  count: {
+    fontSize: 38,
+    fontWeight: "700",
+    letterSpacing: -1,
+    fontVariant: ["tabular-nums"],
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.7,
+    marginLeft: 3,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  first: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  last: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowInfo: { flex: 1, minWidth: 0, gap: 4 },
+  name: { fontSize: 14, fontWeight: "600" },
+  meta: { fontSize: 11, lineHeight: 16 },
+  body: { fontSize: 13, lineHeight: 20 },
+  category: { fontSize: 12, fontWeight: "600", lineHeight: 18 },
+  right: { alignItems: "flex-end", gap: 8, maxWidth: "42%" },
+  amount: {
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  empty: {
+    paddingHorizontal: 22,
+    paddingVertical: 36,
+    borderRadius: 20,
+    alignItems: "center",
+    gap: 12,
+  },
+  emptyIcon: {
+    width: 64,
+    height: 64,
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-
-  transactionInfo: {
-    flex: 1,
-    minWidth: 0,
-    gap: 5,
-  },
-
-  transactionName: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-
-  metadata: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-
-  categoryLabel: {
-    fontSize: 12,
-    fontWeight: "500",
-  },
-
-  amountContainer: {
-    alignItems: "flex-end",
-    gap: 8,
-  },
-
-  amount: {
-    fontSize: 14,
-    fontWeight: "600",
-    fontVariant: ["tabular-nums"],
-  },
-
-  emptyState: {
-    paddingVertical: 60,
-    paddingHorizontal: 24,
-    alignItems: "center",
-    gap: 12,
-  },
-
-  emptyIcon: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  emptyTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-  },
-
-  emptyDescription: {
-    textAlign: "center",
-    lineHeight: 22,
-    fontSize: 14,
-  },
-
+  emptyTitle: { fontSize: 19, fontWeight: "600", textAlign: "center" },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
     gap: 12,
+  },
+  retry: {
+    padding: 12,
+    borderRadius: 12,
+    minHeight: 44,
+    justifyContent: "center",
   },
 });

@@ -1,101 +1,117 @@
 export const lightColors = {
   // Brand
-  primary: "#087F5B",
-  primaryPressed: "#066649",
-  primarySoft: "#DDF5EA",
+  primary: "#344B12",
+  primaryPressed: "#26380C",
+  primarySoft: "#E7EBDD",
   onPrimary: "#FFFFFF",
 
-  // Backgrounds
-  background: "#F5F7F6",
+  // Backgrounds and surfaces
+  background: "#F8F9F3",
   surface: "#FFFFFF",
-  surfaceSecondary: "#EDF1EF",
+  surfaceSecondary: "#E7EBDD",
   surfaceElevated: "#FFFFFF",
 
-  // Typography
-  text: "#14221B",
-  textSecondary: "#506158",
-  textMuted: "#64746B",
+  // Text
+  text: "#20271A",
+  textSecondary: "#49543D",
+  textMuted: "#626B57",
   textInverse: "#FFFFFF",
 
   // Borders
-  border: "#DDE5E0",
-  borderStrong: "#A8B8AF",
+  border: "#DCE3D0",
+  borderStrong: "#B8C3A8",
 
-  // Financial semantics
-  income: "#15803D",
-  incomeSoft: "#DCFCE7",
+  // Financial colors
+  income: "#365B12",
+  incomeSoft: "#E5EED5",
 
-  expense: "#B91C1C",
-  expenseSoft: "#FEE2E2",
+  expense: "#B93F3B",
+  expenseSoft: "#FBE8E5",
 
-  transfer: "#2563EB",
-  transferSoft: "#DBEAFE",
+  transfer: "#46648B",
+  transferSoft: "#E7EDF5",
 
-  liability: "#C2410C",
-  liabilitySoft: "#FFEDD5",
+  liability: "#97601F",
+  liabilitySoft: "#F7EBD9",
 
   // Feedback
-  success: "#15803D",
-  warning: "#B45309",
-  warningSoft: "#FEF3C7",
-  danger: "#B91C1C",
-  info: "#2563EB",
+  success: "#365B12",
 
-  // Other
-  disabled: "#DDE5E0",
-  disabledText: "#64746B",
-  overlay: "rgba(0, 0, 0, 0.45)",
+  warning: "#8C601A",
+  warningSoft: "#FAF0D9",
 
-  // Financial overview card
-  balanceCard: "#075B45",
-  balanceCardText: "#FFFFFF",
-  balanceCardMuted: "#C9EADD",
+  danger: "#B93F3B",
+  info: "#46648B",
+
+  // Disabled states
+  disabled: "#E2E6D9",
+  disabledText: "#7A8370",
+
+  // Modal overlays
+  overlay: "rgba(13, 16, 11, 0.45)",
+
+  // Balance cards
+  balanceCard: "#344B12",
+  balanceCardText: "#F7F8EE",
+  balanceCardMuted: "#DCE8C2",
+};
+
+export const darkColors: ThemeColors = {
+  // Brand
+  primary: "#D6FA4B",
+  primaryPressed: "#BBD83E",
+  primarySoft: "#293519",
+  onPrimary: "#19200A",
+
+  // Backgrounds and surfaces
+  background: "#0D100B",
+  surface: "#1C2117",
+  surfaceSecondary: "#30382A",
+  surfaceElevated: "#252C20",
+
+  // Text
+  text: "#F7F8EE",
+  textSecondary: "#C1C7BB",
+  textMuted: "#A3A998",
+  textInverse: "#19200A",
+
+  // Borders
+  border: "#30392A",
+  borderStrong: "#4A5540",
+
+  // Financial colors
+  income: "#D6FA4B",
+  incomeSoft: "#293519",
+
+  expense: "#F3A6A0",
+  expenseSoft: "#382321",
+
+  transfer: "#A6BDDD",
+  transferSoft: "#222E3D",
+
+  liability: "#E8BF87",
+  liabilitySoft: "#382D1F",
+
+  // Feedback
+  success: "#D6FA4B",
+
+  warning: "#E9CD79",
+  warningSoft: "#38321D",
+
+  danger: "#F3A6A0",
+  info: "#A6BDDD",
+
+  // Disabled states
+  disabled: "#292F24",
+  disabledText: "#89917F",
+
+  // Modal overlays
+  overlay: "rgba(0, 0, 0, 0.65)",
+
+  // Balance cards
+  balanceCard: "#303A13",
+  balanceCardText: "#F7F8EE",
+  balanceCardMuted: "#C1C7BB",
 };
 
 export type ThemeColors = typeof lightColors;
-
-export const darkColors: ThemeColors = {
-  primary: "#53D8AB",
-  primaryPressed: "#37BE91",
-  primarySoft: "#193B2F",
-  onPrimary: "#082A1E",
-
-  background: "#101714",
-  surface: "#19221D",
-  surfaceSecondary: "#222D26",
-  surfaceElevated: "#28342C",
-
-  text: "#F1F5F2",
-  textSecondary: "#BCCAC1",
-  textMuted: "#9EAEA4",
-  textInverse: "#101714",
-
-  border: "#344239",
-  borderStrong: "#667B6D",
-
-  income: "#4ADE80",
-  incomeSoft: "#163A25",
-
-  expense: "#FCA5A5",
-  expenseSoft: "#402323",
-
-  transfer: "#93C5FD",
-  transferSoft: "#1E314B",
-
-  liability: "#FDBA74",
-  liabilitySoft: "#402D1D",
-
-  success: "#4ADE80",
-  warning: "#FCD34D",
-  warningSoft: "#413719",
-  danger: "#FCA5A5",
-  info: "#93C5FD",
-
-  disabled: "#303D34",
-  disabledText: "#93A59A",
-  overlay: "rgba(0, 0, 0, 0.65)",
-
-  balanceCard: "#075B45",
-  balanceCardText: "#FFFFFF",
-  balanceCardMuted: "#C9EADD",
-};

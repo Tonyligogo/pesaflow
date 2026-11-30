@@ -16,6 +16,7 @@ import { parseKenyanDateTime } from "../../utils/dates";
 import { toMinorUnits } from "../../../utils/money";
 
 import { isFulizaMessage, parseFulizaMessage } from "./fuliza";
+import { withPartialMPesaRecovery } from "./partial";
 import { MPESA_PATTERNS } from "./patterns";
 
 const PARSER_VERSION = 5;
@@ -47,7 +48,7 @@ function parseOptionalMoney(value?: string): number | null {
   return toMinorUnits(value);
 }
 
-export const mpesaParser: TransactionParser = {
+const strictMpesaParser: TransactionParser = {
   provider: "MPESA",
 
   version: PARSER_VERSION,
@@ -358,3 +359,8 @@ export const mpesaParser: TransactionParser = {
     };
   },
 };
+
+export const mpesaParser = withPartialMPesaRecovery(
+  strictMpesaParser,
+  isFulizaMessage,
+);

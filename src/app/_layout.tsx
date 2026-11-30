@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { DatabaseProvider } from "@/db/provider";
 import { AutomaticImportsProvider } from "@/providers/AutomaticImportsProvider";
+import { SecurityGate, SecurityProvider } from "@/security/SecurityProvider";
 import { AppThemeProvider } from "@/theme";
+import { AppearanceProvider } from "@/theme/appearance";
 import RootNavigator from "./root-navigator";
 
 const queryClient = new QueryClient({
@@ -21,14 +23,20 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   return (
-    <AppThemeProvider>
-      <DatabaseProvider>
-        <QueryClientProvider client={queryClient}>
-          <AutomaticImportsProvider>
-            <RootNavigator />
-          </AutomaticImportsProvider>
-        </QueryClientProvider>
-      </DatabaseProvider>
-    </AppThemeProvider>
+    <AppearanceProvider>
+      <AppThemeProvider>
+        <DatabaseProvider>
+          <QueryClientProvider client={queryClient}>
+            <AutomaticImportsProvider>
+              <SecurityProvider>
+                <SecurityGate>
+                  <RootNavigator />
+                </SecurityGate>
+              </SecurityProvider>
+            </AutomaticImportsProvider>
+          </QueryClientProvider>
+        </DatabaseProvider>
+      </AppThemeProvider>
+    </AppearanceProvider>
   );
 }

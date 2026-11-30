@@ -1,3 +1,4 @@
+import { useAppTheme } from "@/theme";
 import AntDesign from "@react-native-vector-icons/ant-design";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -16,7 +17,6 @@ import {
   moveMonth,
 } from "../../services/accounts/account-date-filter";
 import type { ObservedFlow } from "../../services/accounts/account-trends";
-import { useAppTheme } from "../../theme/provider";
 
 const money = (n: number) =>
   new Intl.NumberFormat("en-KE", {
@@ -77,7 +77,7 @@ function TrendBars({
               >
                 {[
                   { value: m.a, partial: m.aPartial, color: colors.income },
-                  { value: m.b, partial: m.bPartial, color: colors.expense },
+                  { value: m.b, partial: m.bPartial, color: colors.textMuted },
                 ].map((bar, i) =>
                   bar.value === null ? (
                     <Text
@@ -121,7 +121,7 @@ function TrendBars({
       <View style={styles.legend}>
         {[
           { label: aLabel, color: colors.income },
-          { label: bLabel, color: colors.expense },
+          { label: bLabel, color: colors.textMuted },
         ].map((item) => (
           <View key={item.label} style={styles.legendItem}>
             <View
@@ -206,7 +206,7 @@ function TrendCard({
       <View style={styles.metrics}>
         {[
           { label: aLabel, value: aValue, color: colors.income },
-          { label: bLabel, value: bValue, color: colors.expense },
+          { label: bLabel, value: bValue, color: colors.textMuted },
         ].map((metric) => (
           <View key={metric.label} style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Text style={{ color: colors.textMuted, fontSize: 12 }}>
@@ -235,7 +235,7 @@ function TrendCard({
     </View>
   );
 }
-/** Mount inside the existing Insights screen's scrollable content. */
+/** Mount inside the existing Insights screen's scrollable content */
 export function AccountTrends() {
   const { colors } = useAppTheme();
   const [today, setToday] = useState(() => kenyaDay(new Date()));
@@ -274,6 +274,9 @@ export function AccountTrends() {
     <View style={{ gap: 12 }}>
       <Text style={[styles.heading, { color: colors.text }]}>
         Account trends
+      </Text>
+      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+        Separate month selection for savings and borrowing.
       </Text>
       <View
         style={[
@@ -403,8 +406,8 @@ export function AccountTrends() {
   );
 }
 const styles = StyleSheet.create({
-  heading: { fontSize: 16, fontWeight: "600" },
-  card: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 16 },
+  heading: { fontSize: 18, fontWeight: "600" },
+  card: { borderWidth: 1, borderRadius: 20, padding: 16, gap: 16 },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -419,7 +422,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 16,
     paddingHorizontal: 8,
   },
   arrow: { padding: 10 },

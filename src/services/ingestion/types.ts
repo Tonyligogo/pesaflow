@@ -2,6 +2,7 @@ import type {
   MessageInput,
   ParsedTransaction,
   ParseErrorCode,
+  PartialTransaction,
 } from "../../parsers/types";
 
 import type {
@@ -115,6 +116,8 @@ export interface ImportFailure {
   code: ImportErrorCode;
 
   message: string;
+
+  partialTransaction?: PartialTransaction;
 }
 
 export type ImportResult =
@@ -268,7 +271,13 @@ export type ReferenceTransaction = Pick<
   | "transactedAt"
   | "isTimestampEstimated"
   | "transferGroupId"
-> & Partial<Pick<Transaction, "source" | "counterpartyIdentifier" | "paymentAccountReference">>;
+> &
+  Partial<
+    Pick<
+      Transaction,
+      "source" | "counterpartyIdentifier" | "paymentAccountReference"
+    >
+  >;
 // Optional only for older pure-deduplication fixtures. The production query
 // selects full Transaction rows and supplies all three fields.
 
