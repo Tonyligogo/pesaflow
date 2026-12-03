@@ -9,7 +9,7 @@ import { darkColors } from "@/theme/colors";
 import AntDesign from "@react-native-vector-icons/ant-design";
 import { useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
-import { Stack, useRouter } from "expo-router";
+import { Redirect, Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -26,8 +26,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Gradient = readonly [string, string, ...string[]];
 
-// Decorative sample UI only: never read actual balances or transaction data.
-// The light preview intentionally contrasts with the lime background in either theme.
 function DashboardPreview() {
   return (
     <View
@@ -163,7 +161,7 @@ export default function OnboardingScreen() {
     }
   }
 
-  // if (status.data === true) return <Redirect href="/(tabs)/home" />;
+  if (status.data === true) return <Redirect href="/(tabs)/home" />;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>

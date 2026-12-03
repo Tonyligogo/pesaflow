@@ -1,7 +1,6 @@
 import type { Merchant } from "../../db/schema";
 import type { ParsedTransaction } from "../../parsers/types";
 import type { TransactionType } from "../../types/finance";
-
 import type { MerchantIdentity, MerchantResolution } from "./types";
 
 export type MerchantInput = Pick<
@@ -9,9 +8,6 @@ export type MerchantInput = Pick<
   "provider" | "operation" | "counterparty"
 >;
 
-/**
- * Clean the merchant name for display purposes.
- */
 export function cleanMerchantName(value?: string | null): string {
   return (
     value
@@ -22,82 +18,48 @@ export function cleanMerchantName(value?: string | null): string {
   );
 }
 
-/**
- * Generate the stable merchant lookup key.
- */
 export function normalizeMerchantName(value?: string | null): string {
   return cleanMerchantName(value).toLowerCase();
 }
 
-/**
- * Determine whether a parsed transaction contains
- * an eligible merchant identity.
- */
+/** Resolve ordinary M-Pesa expense counterparties by exact normalized name. */
 export function getMerchantIdentity(
   parsed: MerchantInput,
   type: TransactionType,
 ): MerchantIdentity | null {
-  // Bank merchant resolution will be added later.
-  if (parsed.provider !== "MPESA") {
+  if (parsed.provider !== "MPESA" || type !== "EXPENSE") return null;
+
+  if (
+    parsed.operation !== "BUY_GOODS" &&
+    parsed.operation !== "PAY_BILL" &&
+    parsed.operation !== "SEND_MONEY"
+  ) {
     return null;
   }
 
-  // Only recognized expenses are eligible.
-  if (type !== "EXPENSE") {
-    return null;
-  }
-
-  // Avoid converting personal contacts and financial
-  // accounts into merchants.
-  if (parsed.operation !== "BUY_GOODS" && parsed.operation !== "PAY_BILL") {
-    return null;
-  }
-
+  // The parsed counterparty is the name, not the masked phone number.
   const name = cleanMerchantName(parsed.counterparty);
+  if (!name || !/\p{L}/u.test(name)) return null;
 
-  // Reject empty names, phone-only counterparties
-  // and identifiers that contain no letters.
-  if (!name || !/\p{L}/u.test(name)) {
-    return null;
-  }
-
-  return {
-    name,
-    normalizedName: normalizeMerchantName(name),
-  };
+  return { name, normalizedName: normalizeMerchantName(name) };
 }
 
-/**
- * Resolve an existing merchant or prepare a draft.
- *
- * This function does not modify the database.
- */
+/** Resolve an existing merchant or prepare a draft without writing. */
 export function resolveMerchant(
   identity: MerchantIdentity | null,
   existingMerchant: Merchant | null = null,
 ): MerchantResolution {
-  if (!identity) {
-    return {
-      status: "NOT_APPLICABLE",
-    };
-  }
+  if (!identity) return { status: "NOT_APPLICABLE" };
 
   if (existingMerchant) {
     if (existingMerchant.normalizedName !== identity.normalizedName) {
       throw new Error("Merchant identity does not match the existing merchant");
     }
-
-    return {
-      status: "RESOLVED",
-      merchant: existingMerchant,
-    };
+    return { status: "RESOLVED", merchant: existingMerchant };
   }
 
   return {
     status: "CREATION_REQUIRED",
-    draft: {
-      ...identity,
-      defaultCategoryId: null,
-    },
+    draft: { ...identity, defaultCategoryId: null },
   };
 }

@@ -332,6 +332,7 @@ export type CategorizationSource =
   | "USER_OVERRIDE"
   | "MERCHANT_DEFAULT"
   | "RULE"
+  | "DEFAULT"
   | "UNASSIGNED"
   | "NOT_APPLICABLE";
 
@@ -342,6 +343,7 @@ export interface ClassificationSuccess {
   suggestedCategorySlug: string | null;
   needsReview: boolean;
   warnings: string[];
+  message: string;
 }
 
 export interface ClassificationFailure {

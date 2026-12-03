@@ -1,18 +1,18 @@
 import type { DatabaseWriter, DrizzleDatabase } from "../../db/client";
 
 import {
-    accounts,
-    creditFacilityObservations,
-    importRecords,
-    merchants,
-    transactions,
+  accounts,
+  creditFacilityObservations,
+  importRecords,
+  merchants,
+  transactions,
 } from "../../db/schema";
 
 import type {
-    Account,
-    CreditFacilityObservation,
-    Merchant,
-    Transaction,
+  Account,
+  CreditFacilityObservation,
+  Merchant,
+  Transaction,
 } from "../../db/schema";
 
 import type { ParsedTransaction } from "../../parsers/types";
@@ -24,13 +24,13 @@ import { resolveAccountsForImport } from "./resolve-accounts";
 import { isAccountResolutionReady } from "./account-resolver";
 
 import {
-    getDeduplicationEvidence,
-    requireReadyAccounts,
+  getDeduplicationEvidence,
+  requireReadyAccounts,
 } from "./deduplicate-import";
 
 import {
-    checkDeduplication,
-    normalizeTransactionReference,
+  checkDeduplication,
+  normalizeTransactionReference,
 } from "./deduplication";
 
 import { classifyImport } from "./classify-import";
@@ -44,17 +44,17 @@ import { prepareFulizaEvent } from "./fuliza-handler";
 import { getDiscoveredAccountOpeningFields } from "./balance-sync";
 
 import type {
-    AccountResolutionResult,
-    ClassifiedImportSuccess,
-    FinancialPreparationResult,
-    ImportFailure,
-    ParsedImportInput,
-    IngestionSource,
-    ImportResult,
-    ImportReviewRequired,
-    MerchantResolution,
-    ReadyAccountResolution,
-    ReadyTransactionAccounts,
+  AccountResolutionResult,
+  ClassifiedImportSuccess,
+  FinancialPreparationResult,
+  ImportFailure,
+  ImportResult,
+  ImportReviewRequired,
+  IngestionSource,
+  MerchantResolution,
+  ParsedImportInput,
+  ReadyAccountResolution,
+  ReadyTransactionAccounts,
 } from "./types";
 
 type CreateId = () => string;
@@ -228,21 +228,40 @@ function persistWithinTransaction(
   { input, parsed, fingerprint }: PersistenceInput,
   createId: CreateId,
 ): ImportResult {
-  const source: IngestionSource = "message" in input ? input.message.source : input.source;
-  const sourceIdentifier = "message" in input ? input.message.sourceIdentifier ?? null : null;
+  const source: IngestionSource =
+    "message" in input ? input.message.source : input.source;
+  const sourceIdentifier =
+    "message" in input ? (input.message.sourceIdentifier ?? null) : null;
 
   if (!("message" in input)) {
     if (!input.options.accountId.trim() || parsed.provider !== "MPESA") {
-      return failure("INVALID_ACCOUNT", "Select the M-Pesa wallet for this statement.");
+      return failure(
+        "INVALID_ACCOUNT",
+        "Select the M-Pesa wallet for this statement.",
+      );
     }
     if (parsed.creditFacility) {
-      return reviewRequired(parsed, "UNSUPPORTED_ACCOUNTING_OPERATION", "Credit facility statement imports are deferred.");
+      return reviewRequired(
+        parsed,
+        "UNSUPPORTED_ACCOUNTING_OPERATION",
+        "Credit facility statement imports are deferred.",
+      );
     }
     if (parsed.relatedAccount && !input.options.relatedAccountId?.trim()) {
-      return reviewRequired(parsed, "RELATED_ACCOUNT_NOT_FOUND", "Select the related savings or investment account.");
+      return reviewRequired(
+        parsed,
+        "RELATED_ACCOUNT_NOT_FOUND",
+        "Select the related savings or investment account.",
+      );
     }
-    if (!parsed.relatedAccount && input.options.relatedAccountId !== undefined) {
-      return failure("INVALID_ACCOUNT", "An ordinary statement transaction does not use a related account.");
+    if (
+      !parsed.relatedAccount &&
+      input.options.relatedAccountId !== undefined
+    ) {
+      return failure(
+        "INVALID_ACCOUNT",
+        "An ordinary statement transaction does not use a related account.",
+      );
     }
   }
 
@@ -273,22 +292,33 @@ function persistWithinTransaction(
 
   // Never materialize an implicitly discovered statement account.
   if (!("message" in input)) {
-    if (readyAccounts.primary.status !== "RESOLVED" ||
-        readyAccounts.primary.account.id !== input.options.accountId ||
-        readyAccounts.primary.account.provider !== "MPESA" ||
-        readyAccounts.primary.account.type !== "MOBILE_MONEY" ||
-        readyAccounts.primary.account.isArchived ||
-        readyAccounts.primary.account.currency !== parsed.currency) {
-      return failure("INVALID_ACCOUNT", "The selected statement wallet is incompatible.");
+    if (
+      readyAccounts.primary.status !== "RESOLVED" ||
+      readyAccounts.primary.account.id !== input.options.accountId ||
+      readyAccounts.primary.account.provider !== "MPESA" ||
+      readyAccounts.primary.account.type !== "MOBILE_MONEY" ||
+      readyAccounts.primary.account.isArchived ||
+      readyAccounts.primary.account.currency !== parsed.currency
+    ) {
+      return failure(
+        "INVALID_ACCOUNT",
+        "The selected statement wallet is incompatible.",
+      );
     }
-    if (parsed.relatedAccount &&
-        (readyAccounts.related?.status !== "RESOLVED" ||
-         readyAccounts.related.account.id !== input.options.relatedAccountId ||
-         readyAccounts.related.account.id === readyAccounts.primary.account.id ||
-         readyAccounts.related.account.provider !== parsed.relatedAccount.provider ||
-         readyAccounts.related.account.isArchived ||
-         readyAccounts.related.account.currency !== parsed.currency)) {
-      return failure("INVALID_ACCOUNT", "The selected related statement account is incompatible.");
+    if (
+      parsed.relatedAccount &&
+      (readyAccounts.related?.status !== "RESOLVED" ||
+        readyAccounts.related.account.id !== input.options.relatedAccountId ||
+        readyAccounts.related.account.id === readyAccounts.primary.account.id ||
+        readyAccounts.related.account.provider !==
+          parsed.relatedAccount.provider ||
+        readyAccounts.related.account.isArchived ||
+        readyAccounts.related.account.currency !== parsed.currency)
+    ) {
+      return failure(
+        "INVALID_ACCOUNT",
+        "The selected related statement account is incompatible.",
+      );
     }
   }
 
@@ -369,6 +399,11 @@ function persistWithinTransaction(
   // 6. Materialize the merchant, if applicable.
   const merchant = materializeMerchant(db, classification.merchant, createId);
 
+  console.log("[Merchant persistence]", {
+    resolution: classification.merchant,
+    materializedMerchant: merchant,
+  });
+
   // 7. Insert the import record.
   const importRecord = db
     .insert(importRecords)
@@ -433,6 +468,11 @@ function persistWithinTransaction(
     if (!transaction) {
       throw new Error("Transaction creation failed");
     }
+    console.log("[Transaction persistence]", {
+      type: transaction.type,
+      operation: transaction.operation,
+      merchantId: transaction.merchantId,
+    });
 
     savedTransactions.push(transaction);
   }

@@ -1,5 +1,4 @@
 import { useAppTheme } from "@/theme";
-import AntDesign from "@react-native-vector-icons/ant-design";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -259,9 +258,6 @@ export function SecurityGate({ children }: { children: ReactNode }) {
   const retry = !security.ready && !!security.error;
   return (
     <View style={[styles.gate, { backgroundColor: colors.background }]}>
-      <View style={[styles.mark, { backgroundColor: colors.primarySoft }]}>
-        <AntDesign name="lock" color={colors.primary} size={34} />
-      </View>
       <Text style={[styles.brand, { color: colors.text }]}>
         PesaFlow<Text style={{ color: colors.primary }}>.</Text>
       </Text>

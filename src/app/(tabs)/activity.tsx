@@ -4,7 +4,6 @@ import { accounts, categories, transactions } from "@/db/schema";
 import {
   addDays,
   dayLabel,
-  inPeriod,
   kenyaDay,
   periodBounds,
   periodLabel,
@@ -12,8 +11,8 @@ import {
 } from "@/services/accounts/account-date-filter";
 import { useAppTheme } from "@/theme/provider";
 import AntDesign from "@react-native-vector-icons/ant-design";
-import { useQuery } from "@tanstack/react-query";
-import { desc, eq } from "drizzle-orm";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { and, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -33,7 +32,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 // Read the ledger directly. Credit facility observations are not separate
 // ledger transactions; they remain available on the Fuliza details screen.
-async function getActivity() {
+async function getActivityAccounts() {
   const { db } = await getDatabase();
   const accountRows = db
     .select({
@@ -48,21 +47,105 @@ async function getActivity() {
         Number(a.isArchived) - Number(b.isArchived) ||
         a.name.localeCompare(b.name),
     );
+  return accountRows;
+}
+
+const PAGE_SIZE = 20;
+type ActivityCursor = { transactedAt: Date; id: string };
+type ActivityFilters = {
+  bounds: ReturnType<typeof periodBounds>;
+  accountId: string | null;
+  type: TypeFilter;
+  search: string;
+};
+
+async function getActivityPage(
+  filters: ActivityFilters,
+  cursor: ActivityCursor | null,
+) {
+  const { db } = await getDatabase();
+  const conditions: SQL[] = [];
+  if (filters.bounds) {
+    conditions.push(
+      gte(transactions.transactedAt, new Date(filters.bounds.start)),
+    );
+    conditions.push(
+      lt(transactions.transactedAt, new Date(filters.bounds.endExclusive)),
+    );
+  }
+  if (filters.accountId)
+    conditions.push(eq(transactions.accountId, filters.accountId));
+  if (filters.type === "TRANSFER")
+    conditions.push(eq(transactions.type, "TRANSFER"));
+  if (filters.type === "CREDIT" || filters.type === "DEBIT") {
+    conditions.push(eq(transactions.direction, filters.type));
+  }
+  // Match all search terms across the same fields as the original screen.
+  // instr treats %, _ and other characters literally; interpolation binds parameters.
+  const searchText = sql`lower(
+    coalesce(${transactions.counterparty}, '') || ' ' ||
+    coalesce(${transactions.description}, '') || ' ' ||
+    coalesce(${transactions.reference}, '') || ' ' ||
+    coalesce(${transactions.counterpartyIdentifier}, '') || ' ' ||
+    coalesce(${transactions.paymentAccountReference}, '') || ' ' ||
+    coalesce(${accounts.name}, '') || ' ' ||
+    coalesce(${categories.name}, '') || ' ' ||
+    replace(${transactions.operation}, '_', ' ') || ' ' ||
+    replace(${transactions.type}, '_', ' ')
+  )`;
+  for (const term of filters.search.split(/\s+/).filter(Boolean)) {
+    conditions.push(sql`instr(${searchText}, ${term}) > 0`);
+  }
+  if (cursor) {
+    conditions.push(
+      or(
+        lt(transactions.transactedAt, cursor.transactedAt),
+        and(
+          eq(transactions.transactedAt, cursor.transactedAt),
+          lt(transactions.id, cursor.id),
+        ),
+      )!,
+    );
+  }
   const rows = db
     .select({
-      transaction: transactions,
+      transaction: {
+        id: transactions.id,
+        counterparty: transactions.counterparty,
+        description: transactions.description,
+        operation: transactions.operation,
+        type: transactions.type,
+        direction: transactions.direction,
+        amount: transactions.amount,
+        currency: transactions.currency,
+        transactedAt: transactions.transactedAt,
+        isTimestampEstimated: transactions.isTimestampEstimated,
+        needsReview: transactions.needsReview,
+        isFeeKnown: transactions.isFeeKnown,
+      },
       accountName: accounts.name,
       categoryName: categories.name,
     })
     .from(transactions)
     .innerJoin(accounts, eq(transactions.accountId, accounts.id))
     .leftJoin(categories, eq(transactions.categoryId, categories.id))
+    .where(and(...conditions))
     .orderBy(desc(transactions.transactedAt), desc(transactions.id))
+    .limit(PAGE_SIZE + 1)
     .all();
-  return { accounts: accountRows, rows };
+  const hasMore = rows.length > PAGE_SIZE;
+  const page = rows.slice(0, PAGE_SIZE);
+  const last = page[page.length - 1]?.transaction;
+  return {
+    rows: page,
+    nextCursor:
+      hasMore && last
+        ? { transactedAt: last.transactedAt, id: last.id }
+        : undefined,
+  };
 }
 
-type ActivityRow = Awaited<ReturnType<typeof getActivity>>["rows"][number];
+type ActivityRow = Awaited<ReturnType<typeof getActivityPage>>["rows"][number];
 type ActivitySection = { key: string; day: string; data: ActivityRow[] };
 type TypeFilter = "ALL" | "CREDIT" | "DEBIT" | "TRANSFER";
 const typeFilters: { value: TypeFilter; label: string }[] = [
@@ -71,7 +154,6 @@ const typeFilters: { value: TypeFilter; label: string }[] = [
   { value: "DEBIT", label: "Money out" },
   { value: "TRANSFER", label: "Transfers" },
 ];
-const emptyRows: ActivityRow[] = [];
 const moneyFormatter = new Intl.NumberFormat("en-KE", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -91,23 +173,6 @@ const transactionName = (row: ActivityRow) =>
   row.transaction.description ||
   label(row.transaction.operation);
 const isTransfer = (row: ActivityRow) => row.transaction.type === "TRANSFER";
-const searchable = (row: ActivityRow) =>
-  [
-    transactionName(row),
-    row.transaction.reference,
-    row.transaction.description,
-    row.transaction.counterparty,
-    row.transaction.counterpartyIdentifier,
-    row.transaction.paymentAccountReference,
-    row.accountName,
-    row.categoryName,
-    label(row.transaction.operation),
-    label(row.transaction.type),
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
 function useToday() {
   const [today, setToday] = useState(() => kenyaDay(new Date()));
   useEffect(() => {
@@ -210,11 +275,6 @@ function TransactionRow({
             {category}
           </Text>
         </View>
-        {t.needsReview && (
-          <Text style={[s.review, { color: colors.warning }]}>
-            Needs review
-          </Text>
-        )}
       </View>
     </Pressable>
   );
@@ -226,84 +286,118 @@ export default function ActivityScreen() {
   const today = useToday();
   const [search, setSearch] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [period, setPeriod] = useState<AccountPeriod>({ kind: "ALL" });
+  const [period, setPeriod] = useState<AccountPeriod>({ kind: "TODAY" });
   const [type, setType] = useState<TypeFilter>("ALL");
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const refreshLock = useRef(false);
-  const query = useQuery({
-    queryKey: ["transactions", "activity"],
-    queryFn: getActivity,
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const normalizedSearch = search.trim().toLowerCase().replace(/\s+/g, " ");
+  useEffect(() => {
+    if (!normalizedSearch) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(normalizedSearch), 250);
+    return () => clearTimeout(timer);
+  }, [normalizedSearch]);
+  const searchPending = normalizedSearch !== debouncedSearch;
+  const accountQuery = useQuery({
+    queryKey: ["transactions", "activity", "accounts"],
+    queryFn: getActivityAccounts,
     networkMode: "always",
     retry: false,
     staleTime: 0,
   });
+  const accountRows = accountQuery.data ?? [];
+  const selectedAccount = accountId;
+  useEffect(() => {
+    if (
+      accountQuery.data &&
+      accountId &&
+      !accountQuery.data.some((a) => a.id === accountId)
+    ) {
+      setAccountId(null);
+    }
+  }, [accountQuery.data, accountId]);
+  const bounds = useMemo(() => periodBounds(period, today), [period, today]);
+  const query = useInfiniteQuery({
+    queryKey: [
+      "transactions",
+      "activity",
+      "pages",
+      bounds?.start ?? null,
+      bounds?.endExclusive ?? null,
+      selectedAccount,
+      type,
+      debouncedSearch,
+    ],
+    queryFn: ({ pageParam }) =>
+      getActivityPage(
+        { bounds, accountId: selectedAccount, type, search: debouncedSearch },
+        pageParam,
+      ),
+    initialPageParam: null as ActivityCursor | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    networkMode: "always",
+    retry: false,
+    staleTime: 0,
+    gcTime: 30_000,
+  });
   const { refetch } = query;
-  // Re-read on returning from transaction details (e.g. after category edits).
+  const { refetch: refetchAccounts } = accountQuery;
+  // Keep category edits and newly imported records visible on return.
   useFocusEffect(
     useCallback(() => {
-      void refetch();
+      const reload = () => {
+        void refetch({ cancelRefetch: false });
+        void refetchAccounts({ cancelRefetch: false });
+      };
+      reload();
       const subscription = AppState.addEventListener("change", (state) => {
-        if (state === "active") void refetch();
+        if (state === "active") reload();
       });
       return () => subscription.remove();
-    }, [refetch]),
+    }, [refetch, refetchAccounts]),
   );
-  const accountRows = query.data?.accounts ?? [];
-  const rows = query.data?.rows ?? emptyRows;
-  const selectedAccount = accountRows.some((a) => a.id === accountId)
-    ? accountId
-    : null;
-  useEffect(() => {
-    if (query.data && accountId && !selectedAccount) setAccountId(null);
-  }, [query.data, accountId, selectedAccount]);
-
-  const bounds = useMemo(() => periodBounds(period, today), [period, today]);
   const { sections, count, currencies } = useMemo(() => {
-    const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const groups = new Map<string, ActivitySection>();
     const currencies = new Set<string>();
+    const seen = new Set<string>();
     let count = 0;
-    for (const row of rows) {
-      const t = row.transaction;
-      if (selectedAccount && t.accountId !== selectedAccount) continue;
-      if (!inPeriod(t.transactedAt, bounds)) continue;
-      if (type === "TRANSFER" && !isTransfer(row)) continue;
-      // Money in/out are ledger directions, including transfers. Transfers
-      // can additionally be isolated using their own filter.
-      if ((type === "CREDIT" || type === "DEBIT") && t.direction !== type)
-        continue;
-      if (
-        terms.length &&
-        !terms.every((term) => searchable(row).includes(term))
-      )
-        continue;
-      const day = kenyaDay(t.transactedAt);
-      let section = groups.get(day);
-      if (!section) {
-        section = { key: day, day, data: [] };
-        groups.set(day, section);
+    for (const page of query.data?.pages ?? []) {
+      for (const row of page.rows) {
+        const t = row.transaction;
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        const day = kenyaDay(t.transactedAt);
+        let section = groups.get(day);
+        if (!section) {
+          section = { key: day, day, data: [] };
+          groups.set(day, section);
+        }
+        section.data.push(row);
+        currencies.add(t.currency);
+        count++;
       }
-      section.data.push(row);
-      currencies.add(t.currency);
-      count++;
     }
     return {
       sections: Array.from(groups.values()),
       count,
       currencies: Array.from(currencies),
     };
-  }, [rows, selectedAccount, bounds, type, search]);
+  }, [query.data]);
   const filtered =
     !!selectedAccount ||
-    period.kind !== "ALL" ||
+    period.kind !== "TODAY" ||
     type !== "ALL" ||
     !!search.trim();
   const reset = () => {
     setSearch("");
+    setDebouncedSearch("");
     setAccountId(null);
-    setPeriod({ kind: "ALL" });
+    setPeriod({ kind: "TODAY" });
     setType("ALL");
   };
   async function refresh() {
@@ -311,7 +405,7 @@ export default function ActivityScreen() {
     refreshLock.current = true;
     setRefreshing(true);
     try {
-      await refetch();
+      await Promise.all([refetch(), refetchAccounts()]);
     } finally {
       refreshLock.current = false;
       setRefreshing(false);
@@ -446,10 +540,10 @@ export default function ActivityScreen() {
           />
         </Pressable>
       </View>
-      {query.data && (
+      {query.data && !searchPending && (
         <View style={s.resultLine}>
           <Text style={[s.subtitle, { color: colors.textMuted, flex: 1 }]}>
-            {count} {count === 1 ? "transaction" : "transactions"}
+            Showing {count} {count === 1 ? "transaction" : "transactions"}
             {currencies.length === 1
               ? ` · ${currencies[0]}`
               : currencies.length > 1
@@ -465,7 +559,17 @@ export default function ActivityScreen() {
           )}
         </View>
       )}
-      {query.isError && query.data && (
+      {searchPending && (
+        <Text style={[s.subtitle, { color: colors.textMuted }]}>
+          Searching…
+        </Text>
+      )}
+      {accountQuery.isError && (
+        <Text style={[s.subtitle, { color: colors.warning }]}>
+          Couldn't load accounts. Pull down to retry.
+        </Text>
+      )}
+      {query.isError && query.data && !query.isFetchNextPageError && (
         <Text style={[s.subtitle, { color: colors.warning }]}>
           Couldn't refresh activity. Pull down to retry.
         </Text>
@@ -479,7 +583,7 @@ export default function ActivityScreen() {
       style={[s.screen, { backgroundColor: colors.background }]}
     >
       <SectionList<ActivityRow, ActivitySection>
-        sections={sections}
+        sections={searchPending ? [] : sections}
         keyExtractor={(item) => item.transaction.id}
         contentContainerStyle={s.content}
         showsVerticalScrollIndicator={false}
@@ -532,8 +636,42 @@ export default function ActivityScreen() {
             }
           />
         )}
+        ListFooterComponent={
+          query.hasNextPage && !searchPending ? (
+            <View style={s.footer}>
+              {query.isFetchNextPageError && (
+                <Text style={[s.subtitle, { color: colors.warning }]}>
+                  Couldn't load more. Try again.
+                </Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: query.isFetching }}
+                disabled={query.isFetching}
+                onPress={() => {
+                  void query.fetchNextPage({ cancelRefetch: false });
+                }}
+                style={[
+                  s.action,
+                  {
+                    backgroundColor: colors.primarySoft,
+                    opacity: query.isFetching ? 0.6 : 1,
+                  },
+                ]}
+              >
+                {query.isFetchingNextPage ? (
+                  <ActivityIndicator color={colors.primary} />
+                ) : (
+                  <Text style={[s.link, { color: colors.primary }]}>
+                    Load more
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
-          query.isPending && !query.data ? (
+          searchPending || (query.isPending && !query.data) ? (
             <View style={s.empty}>
               <ActivityIndicator color={colors.primary} />
             </View>
@@ -562,22 +700,22 @@ export default function ActivityScreen() {
                 color={colors.textMuted}
               />
               <Text style={[s.emptyTitle, { color: colors.text }]}>
-                {filtered ? "No matching transactions" : "No transactions yet"}
+                {filtered
+                  ? "No matching transactions"
+                  : "No transactions today"}
               </Text>
               <Text style={[s.emptyDescription, { color: colors.textMuted }]}>
                 {filtered
                   ? "Try changing your search or filters."
-                  : "Imported transactions will appear here."}
+                  : "Choose a different date to see earlier transactions, or import new messages."}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={
-                  filtered ? reset : () => router.push("/import-messages")
-                }
+                onPress={filtered ? reset : () => setPeriod({ kind: "ALL" })}
                 style={[s.action, { backgroundColor: colors.primary }]}
               >
                 <Text style={[s.link, { color: colors.onPrimary }]}>
-                  {filtered ? "Reset filters" : "Import messages"}
+                  {filtered ? "Reset filters" : "View all dates"}
                 </Text>
               </Pressable>
             </View>
@@ -732,7 +870,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
-    paddingVertical: 13,
+    paddingVertical: 16,
     gap: 10,
   },
   first: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
@@ -757,6 +895,7 @@ const s = StyleSheet.create({
   meta: { fontSize: 11 },
   category: { fontSize: 11, maxWidth: "43%", textAlign: "right" },
   review: { fontSize: 11 },
+  footer: { marginTop: 18, alignItems: "center", gap: 8 },
   empty: {
     marginTop: 16,
     padding: 26,

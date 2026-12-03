@@ -101,13 +101,6 @@ export default function RootNavigator() {
           }}
         />
         <Stack.Screen
-          name="uncategorized"
-          options={{
-            title: "Uncategorized",
-            headerTransparent: false,
-          }}
-        />
-        <Stack.Screen
           name="account/[id]"
           options={{
             title: "Account details",

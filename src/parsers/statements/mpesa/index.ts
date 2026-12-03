@@ -57,10 +57,6 @@ export function mapMPesaStatementTransaction(
     warnings.push("The financial purpose requires classification.");
   }
 
-  if (source.fee === null) {
-    warnings.push("The transaction fee could not be established.");
-  }
-
   if (
     classification.relatedAccount &&
     classification.relatedAccount.balanceAfter === null

@@ -164,15 +164,15 @@ function normalizeGroup(
 
     amount: Math.abs(movement(principal)),
 
-    fee: null,
-    feeEvidence: "UNKNOWN",
+    fee: 0,
+    feeEvidence: "NO_CHARGE_ROW",
 
     balanceAfter: principal.balance,
 
     sourceRows: rows,
   };
 
-  // No explicit charge row.
+  // A receipt with no explicit charge row has a known zero fee.
   if (fees.length === 0) {
     return {
       ok: true,
@@ -200,11 +200,28 @@ function normalizeGroup(
 
   const feeFirst = fee.balance === principalBefore;
 
+  // Some M-Pesa statements repeat the receipt's final balance on both
+  // the principal and charge rows instead of reporting intermediate balances.
+  // Accept that representation only for a valid, explicit debit/charge pair.
+  const totalWithdrawn = transaction.amount + fee.withdrawn;
+  const sharedFinalBalance =
+    principal.balance === fee.balance &&
+    principal.paidIn === null &&
+    fee.paidIn === null &&
+    principal.withdrawn !== null &&
+    Number.isSafeInteger(principal.withdrawn) &&
+    principal.withdrawn > 0 &&
+    Number.isSafeInteger(fee.withdrawn) &&
+    fee.withdrawn > 0 &&
+    Number.isSafeInteger(principal.balance) &&
+    Number.isSafeInteger(totalWithdrawn) &&
+    Number.isSafeInteger(principal.balance + totalWithdrawn);
+
   if (
     !Number.isSafeInteger(principalBefore) ||
     !Number.isSafeInteger(feeBefore) ||
-    !Number.isSafeInteger(transaction.amount + fee.withdrawn) ||
-    principalFirst === feeFirst
+    !Number.isSafeInteger(totalWithdrawn) ||
+    (!sharedFinalBalance && principalFirst === feeFirst)
   ) {
     return fail(
       "BALANCE_CONFLICT",
@@ -222,45 +239,13 @@ function normalizeGroup(
 
       feeEvidence: "EXPLICIT_CHARGE",
 
-      balanceAfter: principalFirst ? fee.balance : principal.balance,
+      balanceAfter: sharedFinalBalance
+        ? principal.balance
+        : principalFirst
+          ? fee.balance
+          : principal.balance,
     },
   };
-}
-
-function inferZeroFees(transactions: NormalizedStatementTransaction[]): void {
-  // Transactions must already be sorted oldest first.
-  const timestampCounts = new Map<number, number>();
-
-  for (const transaction of transactions) {
-    const time = transaction.transactedAt.getTime();
-
-    timestampCounts.set(time, (timestampCounts.get(time) ?? 0) + 1);
-  }
-
-  for (let i = 1; i < transactions.length; i++) {
-    const previous = transactions[i - 1];
-    const current = transactions[i];
-
-    if (current.fee !== null || current.sourceRows.length !== 1) {
-      continue;
-    }
-
-    // Transactions sharing a timestamp may have
-    // ambiguous accounting order.
-    if (
-      timestampCounts.get(previous.transactedAt.getTime()) !== 1 ||
-      timestampCounts.get(current.transactedAt.getTime()) !== 1
-    ) {
-      continue;
-    }
-
-    const before = beforeBalance(current.sourceRows[0]);
-
-    if (Number.isSafeInteger(before) && previous.balanceAfter === before) {
-      current.fee = 0;
-      current.feeEvidence = "BALANCE_RECONCILED";
-    }
-  }
 }
 
 export function normalizeMPesaStatementRows(
@@ -306,22 +291,12 @@ export function normalizeMPesaStatementRows(
     }
   }
 
-  // Oldest first for balance reconciliation.
+  // Preserve chronological sorting before applying the import window.
   normalized.sort(
     (a, b) => a.transactedAt.getTime() - b.transactedAt.getTime(),
   );
 
-  // Only infer zero fees when the entire document
-  // was processed without extraction or group issues.
-  if (
-    options.completeDocument &&
-    extractionIssues.length === 0 &&
-    issues.length === 0
-  ) {
-    inferZeroFees(normalized);
-  }
-
-  // Apply the import window after grouping and reconciliation.
+  // Apply the import window after grouping and normalization.
   const transactions = normalized
     .filter((transaction) =>
       isWithinStatementImportWindow(transaction.transactedAt, window),

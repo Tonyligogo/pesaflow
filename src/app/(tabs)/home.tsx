@@ -17,7 +17,7 @@ export default function HomeScreen() {
 
   return (
     <PremiumHome
-      onOpenSettings={() => router.push("/onboarding")}
+      onOpenSettings={() => router.push("/settings")}
       renderIcon={(name, size, color) => (
         <AntDesign name={icons[name]} size={size} color={color} />
       )}

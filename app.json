@@ -15,7 +15,7 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#D6FA4B",
-        "foregroundImage": "./assets/images/android-icon-foreground.png"
+        "foregroundImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
@@ -34,8 +34,8 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
+          "backgroundColor": "#D6FA4B",
+          "image": "./assets/images/icon-monogram.png",
           "imageWidth": 76
         }
       ],
@@ -54,7 +54,8 @@
         {
           "faceIDPermission": "Allow PesaFlow to use Face ID to protect your financial information."
         }
-      ]
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,

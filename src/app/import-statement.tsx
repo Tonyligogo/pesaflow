@@ -23,11 +23,12 @@ import AntDesign from "@react-native-vector-icons/ant-design";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -49,10 +50,163 @@ const ACCOUNT_CONFIG = {
   ZIIDI: { name: "Ziidi", type: "INVESTMENT" },
 } as const;
 const ACCOUNT_KEY = ["statement-import-accounts"] as const;
-const money = (amount: number) =>
-  `KES ${(amount / 100).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const kenyaDate = (date: Date) =>
-  new Date(date.getTime() + 3 * 3600000).toISOString().slice(0, 10);
+// Set this to a dedicated public support WhatsApp number in international
+// format (digits only, no +, spaces or leading local zero).
+const SUPPORT_WHATSAPP_NUMBER: string = "0790420305";
+const MIN_IMPORT_COVERAGE = 0.75;
+
+// Temporary local diagnostics. Failed rows can contain private financial data.
+// Never enable this in production or forward these logs to a remote service.
+function logStatementDiagnostic(label: string, value: unknown) {
+  if (!__DEV__) return;
+  try {
+    // Log a string instead of retaining the original object in DevTools.
+    console.log(`[PesaFlow Statement] ${label} ${JSON.stringify(value)}`);
+  } catch {
+    // Diagnostics must never interrupt the import.
+    console.log(`[PesaFlow Statement] ${label}: could not serialize details`);
+  }
+}
+
+function logStatementAnalysisIssues({ normalized, mapping }: Analysis) {
+  if (!__DEV__) return;
+
+  for (const issue of normalized.extractionIssues) {
+    logStatementDiagnostic("Extraction issue", {
+      pageNumber: issue.pageNumber,
+      code: issue.code,
+      message: issue.message,
+    });
+  }
+
+  for (const issue of normalized.issues) {
+    logStatementDiagnostic("Normalization issue", {
+      reference: issue.reference,
+      code: issue.code,
+      message: issue.message,
+      rows: issue.rows,
+    });
+  }
+
+  for (const issue of mapping.issues) {
+    logStatementDiagnostic("Mapping issue", {
+      reason: issue.reason,
+      message: issue.message,
+      source: issue.source,
+    });
+  }
+
+  logStatementDiagnostic("Analysis summary", {
+    totalReferences: normalized.totalReferences,
+    normalized: normalized.transactions.length,
+    mapped: mapping.mapped.length,
+    extractionIssues: normalized.extractionIssues.length,
+    normalizationIssues: normalized.issues.length,
+    mappingIssues: mapping.issues.length,
+  });
+}
+
+function logStatementImportIssues(
+  analysis: Analysis,
+  report: BatchImportResult,
+) {
+  if (!__DEV__) return;
+
+  for (const { index, result } of report.results) {
+    if (result.status !== "FAILED" && result.status !== "REVIEW_REQUIRED") {
+      continue;
+    }
+
+    logStatementDiagnostic("Ingestion issue", {
+      index,
+      status: result.status,
+      code: result.status === "FAILED" ? result.code : result.reason,
+      message: result.message,
+      mappedItem: analysis.mapping.mapped[index] ?? null,
+    });
+  }
+
+  logStatementDiagnostic("Import summary", {
+    status: report.status,
+    total: report.total,
+    processed: report.processed,
+    imported: report.imported,
+    duplicates: report.duplicates,
+    failed: report.failed,
+    reviewRequired: report.reviewRequired,
+    remaining: report.remaining,
+  });
+}
+
+function getImportCoverage(analysis: Analysis) {
+  const count = analysis.mapping.mapped.length;
+  const normalized = analysis.normalized;
+  // Older receipts outside the supported window are intentionally excluded.
+  // If an older parser lacks the counter, use the conservative total instead.
+  const outside =
+    "skippedOutsideWindow" in normalized &&
+    typeof normalized.skippedOutsideWindow === "number"
+      ? normalized.skippedOutsideWindow
+      : 0;
+  const total = Math.max(count, normalized.totalReferences - outside);
+  const fraction = total > 0 ? count / total : 0;
+  // Extraction failures can hide entire receipts, so the denominator may
+  // be incomplete. Do not claim reliable 75% coverage in that situation.
+  const uncertain = normalized.extractionIssues.length > 0;
+  return {
+    count,
+    total,
+    fraction,
+    uncertain,
+    requiresWarning: fraction < MIN_IMPORT_COVERAGE || uncertain,
+  };
+}
+
+function Confirmation({
+  checked,
+  disabled,
+  onPress,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.confirmation,
+        {
+          borderColor: checked ? colors.primary : colors.border,
+          backgroundColor: checked ? colors.primarySoft : colors.background,
+          opacity: disabled ? 0.55 : pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.checkbox,
+          {
+            borderColor: checked ? colors.primary : colors.textMuted,
+            backgroundColor: checked ? colors.primary : "transparent",
+          },
+        ]}
+      >
+        {checked && (
+          <AntDesign name="check" size={19} color={colors.onPrimary} />
+        )}
+      </View>
+      <Text style={[styles.confirmationText, { color: colors.text }]}>
+        I confirm this is my M-Pesa statement and the selected accounts belong
+        to me.
+      </Text>
+    </Pressable>
+  );
+}
 
 function Action({
   title,
@@ -111,6 +265,7 @@ export default function ImportStatementScreen() {
   const { colors } = useAppTheme();
   const queryClient = useQueryClient();
   const mounted = useRef(true);
+  const router = useRouter();
   const busyRef = useRef<Busy>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const cleanupFile = useRef<File | null>(null);
@@ -126,13 +281,9 @@ export default function ImportStatementScreen() {
   });
   const [confirmed, setConfirmed] = useState(false);
   const [lockedWallet, setLockedWallet] = useState<string | null>(null);
-  const [partialConfirmed, setPartialConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cleanupWarning, setCleanupWarning] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
-  const [previewLimit, setPreviewLimit] = useState(15);
-  const [issueLimit, setIssueLimit] = useState(15);
-  const [resultLimit, setResultLimit] = useState(15);
 
   const accountQuery = useQuery({
     queryKey: ACCOUNT_KEY,
@@ -183,28 +334,29 @@ export default function ImportStatementScreen() {
       };
     });
   }, [analysis, accountQuery.data, related.MSHWARI, related.ZIIDI]);
+  useEffect(() => {
+    setConfirmed(false);
+  }, [
+    selection.accountId,
+    selection.mShwariAccountId,
+    selection.ziidiAccountId,
+  ]);
   const valid = (provider: Provider, id?: string) =>
     eligibleAccounts(rows, provider).some((a) => a.id === id);
   const walletValid = valid("MPESA", selection.accountId);
   const mShwariValid =
     !related.MSHWARI || valid("MSHWARI", selection.mShwariAccountId);
   const ziidiValid = !related.ZIIDI || valid("ZIIDI", selection.ziidiAccountId);
-  const issueCount = analysis
-    ? analysis.normalized.extractionIssues.length +
-      analysis.normalized.issues.length +
-      analysis.mapping.issues.length
-    : 0;
-  const ready =
-    !!mapped?.length &&
-    !busy &&
+  const coverage = analysis ? getImportCoverage(analysis) : null;
+  const requiresWarning = coverage?.requiresWarning ?? false;
+  const accountsReady =
     !accountQuery.isError &&
     !accountQuery.isPending &&
     walletValid &&
     mShwariValid &&
-    ziidiValid &&
-    confirmed &&
-    (issueCount === 0 || partialConfirmed) &&
-    !cleanupWarning;
+    ziidiValid;
+  const ready =
+    !!mapped?.length && !busy && accountsReady && confirmed && !cleanupWarning;
 
   useEffect(() => {
     mounted.current = true;
@@ -250,12 +402,10 @@ export default function ImportStatementScreen() {
     setProgress(null);
     setPageProgress(null);
     setConfirmed(false);
-    setPartialConfirmed(false);
+
     setSelection({ accountId: "" });
     setLockedWallet(null);
-    setPreviewLimit(15);
-    setIssueLimit(15);
-    setResultLimit(15);
+
     setCancelRequested(false);
   }
   async function analyze() {
@@ -284,17 +434,23 @@ export default function ImportStatementScreen() {
         now,
         completeDocument: true,
       });
-      setAnalysis({
-        normalized,
-        mapping: mapMPesaStatementTransactions(normalized.transactions),
-      });
-    } catch (cause) {
-      // The native reader exposes user-facing errors. Never log PDF content or passwords.
+      const mapping = mapMPesaStatementTransactions(normalized.transactions);
+      const nextAnalysis: Analysis = { normalized, mapping };
+
+      if (__DEV__) {
+        logStatementAnalysisIssues(nextAnalysis);
+      }
+
+      setAnalysis(nextAnalysis);
+    } catch (error) {
+      if (__DEV__) {
+        logStatementDiagnostic("Analysis aborted", {
+          errorType: error instanceof Error ? error.name : typeof error,
+        });
+      }
       if (mounted.current)
         setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not analyze the statement.",
+          "Could not read this statement. Check the PDF and its password, then try again.",
         );
     } finally {
       removeTemporaryFile();
@@ -313,7 +469,6 @@ export default function ImportStatementScreen() {
           : { ...previous, ziidiAccountId: id },
     );
     setConfirmed(false);
-    setPartialConfirmed(false);
   }
   async function createAccount(provider: Provider) {
     if (!begin("creating")) return;
@@ -353,26 +508,11 @@ export default function ImportStatementScreen() {
     } catch {
       if (mounted.current)
         setError(
-          "Could not create or refresh the account. Check for an archived, incompatible or duplicate account before retrying.",
+          "Could not set up this account. Please check your accounts and try again.",
         );
     } finally {
       end();
     }
-  }
-  function confirmCreate(provider: Provider) {
-    Alert.alert(
-      `Create ${ACCOUNT_CONFIG[provider].name} account?`,
-      "Only create this if it belongs to you and is the account used by this statement. Its opening balance will remain unknown.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Create",
-          onPress: () => {
-            void createAccount(provider);
-          },
-        },
-      ],
-    );
   }
 
   async function runImport() {
@@ -393,7 +533,7 @@ export default function ImportStatementScreen() {
     setCancelRequested(false);
     setReport(null);
     setProgress(null);
-    setResultLimit(15);
+
     try {
       const { db } = await getDatabase();
       // Revalidate choices against current database records, not stale UI data.
@@ -428,11 +568,19 @@ export default function ImportStatementScreen() {
           },
         },
       );
+      if (__DEV__) {
+        logStatementImportIssues(analysis, result);
+      }
       if (mounted.current) setReport(result);
-    } catch {
+    } catch (error) {
+      if (__DEV__) {
+        logStatementDiagnostic("Import aborted", {
+          errorType: error instanceof Error ? error.name : typeof error,
+        });
+      }
       if (mounted.current)
         setError(
-          "Import could not finish. Some transactions may already be saved. Refresh accounts and retry; duplicates will be checked.",
+          "Import could not finish. You can safely retry; already imported records will be skipped.",
         );
     } finally {
       controllerRef.current = null;
@@ -441,7 +589,7 @@ export default function ImportStatementScreen() {
       } catch {
         if (mounted.current)
           setError(
-            "Import finished, but dashboard refresh failed. Reload the dashboard; do not assume the import was rolled back.",
+            "Your import may be saved. Reopen the dashboard to refresh your records.",
           );
       }
       end();
@@ -452,15 +600,31 @@ export default function ImportStatementScreen() {
   const muted = { color: colors.textMuted };
   const panel = { borderColor: colors.border, backgroundColor: colors.surface };
 
+  async function contactSupport() {
+    if (!/^[1-9]\d{7,14}$/.test(SUPPORT_WHATSAPP_NUMBER)) {
+      Alert.alert(
+        "Cannot contact support directly. Please manually message the support number in WhatsApp.",
+      );
+      return;
+    }
+    try {
+      const message = encodeURIComponent(
+        "Hi, I need help importing an M-Pesa statement into PesaFlow.",
+      );
+      await Linking.openURL(
+        `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${message}`,
+      );
+    } catch {
+      Alert.alert("Could not open WhatsApp", "Please try again.");
+    }
+  }
+
   function accountPicker(provider: Provider, id?: string) {
     const state = getSingleAccountState(rows, provider);
     const options = eligibleAccounts(rows, provider);
     const disabled = !!busy || (provider === "MPESA" && lockedWallet !== null);
     return (
       <View style={styles.group}>
-        <Text style={[styles.heading, text]}>
-          {ACCOUNT_CONFIG[provider].name}
-        </Text>
         {options.map((account) => (
           <Pressable
             key={account.id}
@@ -469,65 +633,74 @@ export default function ImportStatementScreen() {
             disabled={disabled}
             onPress={() => choose(provider, account.id)}
             style={[
-              styles.choice,
+              styles.accountRow,
               {
                 borderColor: account.id === id ? colors.primary : colors.border,
+                backgroundColor:
+                  account.id === id ? colors.primarySoft : colors.background,
               },
             ]}
           >
-            <Text style={text}>
-              {account.id === id ? "◉" : "○"} {account.name}
-            </Text>
-            {account.accountIdentifier ? (
-              <Text style={muted}>Identifier: {account.accountIdentifier}</Text>
-            ) : (
-              <Text style={muted}>No account identifier saved</Text>
-            )}
+            <View
+              style={[
+                styles.radio,
+                {
+                  borderColor:
+                    account.id === id ? colors.primary : colors.textMuted,
+                },
+              ]}
+            >
+              {account.id === id && (
+                <View
+                  style={[styles.radioDot, { backgroundColor: colors.primary }]}
+                />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={[styles.heading, text]}>{account.name}</Text>
+              {account.accountIdentifier ? (
+                <Text style={[styles.body, muted]}>
+                  {account.accountIdentifier}
+                </Text>
+              ) : null}
+            </View>
           </Pressable>
         ))}
-        {provider === "MPESA" && lockedWallet && (
-          <Text style={muted}>
-            Wallet locked for this import session. If you selected the wrong
-            wallet, correct the saved records before starting another import.
-          </Text>
-        )}
         {state.status === "BLOCKED" && (
-          <Text style={{ color: colors.danger }}>{state.message}</Text>
+          <Text style={[styles.body, { color: colors.danger }]}>
+            {ACCOUNT_CONFIG[provider].name} is unavailable. Check your accounts
+            in PesaFlow.
+          </Text>
         )}
         {state.status === "MISSING" &&
           !accountQuery.isPending &&
           !accountQuery.isError && (
             <Action
               secondary
-              title={`Create ${ACCOUNT_CONFIG[provider].name} account`}
+              title={`Set up ${ACCOUNT_CONFIG[provider].name}`}
               disabled={disabled}
-              onPress={() => confirmCreate(provider)}
+              onPress={() => createAccount(provider)}
             />
           )}
       </View>
     );
   }
-  const upstreamIssues = analysis
-    ? [
-        ...analysis.normalized.extractionIssues.map((i) => ({
-          label: `Page ${i.pageNumber}: ${i.code}`,
-          detail: i.message,
-        })),
-        ...analysis.normalized.issues.map((i) => ({
-          label: `${i.reference}: ${i.code}`,
-          detail: `${i.message}\n${i.rows.map((r) => r.details).join("\n")}`,
-        })),
-        ...analysis.mapping.issues.map((i) => ({
-          label: `${i.source.reference}: ${i.reason}`,
-          detail: `${i.message}\n${i.source.description}`,
-        })),
-      ]
-    : [];
-  const unresolved =
-    report?.results.filter(
-      (i) =>
-        i.result.status === "FAILED" || i.result.status === "REVIEW_REQUIRED",
-    ) ?? [];
+
+  const supportConfigured = /^[1-9]\d{7,14}$/.test(SUPPORT_WHATSAPP_NUMBER);
+  const resultCovered = report ? report.imported + report.duplicates : 0;
+  const resultIncomplete =
+    !!report &&
+    (report.failed > 0 ||
+      report.reviewRequired > 0 ||
+      report.remaining > 0 ||
+      !!coverage?.uncertain ||
+      resultCovered < (coverage?.total ?? 0));
+  const resultLowCoverage =
+    !!report &&
+    (!!coverage?.uncertain ||
+      resultCovered / Math.max(1, coverage?.total ?? report.total) <
+        MIN_IMPORT_COVERAGE);
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Stack.Screen
@@ -546,353 +719,220 @@ export default function ImportStatementScreen() {
       >
         <Text style={[styles.title, text]}>Import M-Pesa statement</Text>
         <Text style={[styles.body, muted]}>
-          Bring historical transactions into PesaFlow. Only the previous and
-          current calendar months are eligible.
+          Add transactions from the previous and current calendar months.
         </Text>
-        {!isPDFReaderAvailable() && (
-          <Text style={{ color: colors.danger }}>
-            PDF extraction is not available on this build.
-          </Text>
-        )}
-        <View style={[styles.panel, panel]}>
-          <View style={styles.hero}>
-            <View
-              style={[styles.iconBox, { backgroundColor: colors.primarySoft }]}
-            >
-              <AntDesign name="profile" size={27} color={colors.primary} />
+
+        {!analysis && (
+          <View style={[styles.panel, panel]}>
+            <View style={styles.hero}>
+              <View
+                style={[
+                  styles.iconBox,
+                  { backgroundColor: colors.primarySoft },
+                ]}
+              >
+                <AntDesign name="profile" size={28} color={colors.primary} />
+              </View>
+              <Text style={[styles.heading, text]}>Select your statement</Text>
+              <Text style={[styles.body, muted, { textAlign: "center" }]}>
+                Choose your M-Pesa PDF. Enter its password if required.
+              </Text>
             </View>
-            <Text style={[styles.heading, text]}>1. Analyze statement</Text>
-            <Text style={[styles.body, muted, { textAlign: "center" }]}>
-              Select your own M-Pesa PDF. Enter its password below if it is
-              protected.
-            </Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              editable={!busy}
+              placeholder="PDF password (optional)"
+              placeholderTextColor={colors.textMuted}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              style={[
+                styles.input,
+                text,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                },
+              ]}
+            />
+            <Action
+              title={busy === "analyzing" ? "Reading statement…" : "Choose PDF"}
+              disabled={!!busy || !isPDFReaderAvailable() || cleanupWarning}
+              onPress={() => void analyze()}
+            />
+            {busy === "analyzing" && (
+              <View style={styles.inline}>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={muted}>
+                  {pageProgress
+                    ? `Reading page ${pageProgress.processedPages} of ${pageProgress.totalPages}…`
+                    : "Reading statement…"}
+                </Text>
+              </View>
+            )}
+            {!isPDFReaderAvailable() && (
+              <Text style={[styles.body, { color: colors.danger }]}>
+                Statement import is unavailable on this device.
+              </Text>
+            )}
           </View>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            editable={!busy}
-            placeholder="PDF password (if required)"
-            placeholderTextColor={colors.textMuted}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            style={[
-              styles.input,
-              text,
-              {
-                borderColor: colors.border,
-                backgroundColor: colors.background,
-              },
-            ]}
-          />
-          <Action
-            title={
-              busy === "analyzing" ? "Analyzing…" : "Select PDF and analyze"
-            }
-            disabled={!!busy || !isPDFReaderAvailable() || cleanupWarning}
-            onPress={() => void analyze()}
-          />
-          {busy === "analyzing" && (
-            <View style={styles.inline}>
-              <ActivityIndicator color={colors.primary} />
-              <Text style={muted}>
-                {pageProgress
-                  ? `Pages: ${pageProgress.processedPages}/${pageProgress.totalPages}`
-                  : "Reading statement…"}
-              </Text>
-            </View>
-          )}
-          {cleanupWarning && (
-            <>
-              <Text style={{ color: colors.danger }}>
-                The temporary PDF could not be deleted. Retry cleanup before
-                importing or selecting another file.
-              </Text>
+        )}
+
+        {cleanupWarning && (
+          <View style={[styles.panel, panel]}>
+            <Text style={[styles.body, text]}>
+              Could not remove the temporary statement copy. Please retry before
+              continuing.
+            </Text>
+            <Action
+              secondary
+              title="Retry"
+              disabled={!!busy}
+              onPress={() => removeTemporaryFile()}
+            />
+          </View>
+        )}
+
+        {error && (
+          <View style={[styles.panel, panel]}>
+            <Text
+              accessibilityRole="alert"
+              style={[styles.body, { color: colors.danger }]}
+            >
+              {error}
+            </Text>
+            {supportConfigured && (
               <Action
                 secondary
-                title="Retry PDF cleanup"
+                title="Contact support on WhatsApp"
                 disabled={!!busy}
-                onPress={() => removeTemporaryFile()}
+                onPress={() => void contactSupport()}
               />
-            </>
-          )}
-        </View>
-        {error && (
-          <Text accessibilityRole="alert" style={{ color: colors.danger }}>
-            {error}
-          </Text>
+            )}
+          </View>
         )}
-        {analysis && (
+
+        {analysis && coverage && !report && busy !== "importing" && (
           <>
-            <View style={[styles.panel, panel]}>
-              <Text style={[styles.heading, text]}>2. Analysis summary</Text>
-              <Text style={text}>
-                From {kenyaDate(analysis.normalized.window.startDate)} through{" "}
-                {kenyaDate(analysis.normalized.window.asOf)} (Kenya time)
-              </Text>
-              <Text style={text}>
-                Detected receipts: {analysis.normalized.totalReferences}
-              </Text>
-              <Text style={text}>
-                Outside import window:{" "}
-                {analysis.normalized.skippedOutsideWindow}
-              </Text>
-              <Text style={text}>
-                Mapped and eligible: {analysis.mapping.mapped.length}
-              </Text>
-              <Text style={text}>
-                Mapped with review flags: {analysis.mapping.mappedNeedsReview}
-              </Text>
-              <Text style={text}>
-                Extraction issues: {analysis.normalized.extractionIssues.length}{" "}
-                · Normalization issues: {analysis.normalized.issues.length} ·
-                Mapping issues: {analysis.mapping.issues.length}
-              </Text>
-              {upstreamIssues.slice(0, issueLimit).map((issue, index) => (
-                <View key={index} style={styles.group}>
-                  <Text style={{ color: colors.danger }}>{issue.label}</Text>
-                  <Text selectable style={muted}>
-                    {issue.detail}
-                  </Text>
-                </View>
-              ))}
-              {upstreamIssues.length > issueLimit && (
-                <Action
-                  secondary
-                  title="Show more analysis issues"
-                  onPress={() => setIssueLimit((n) => n + 15)}
-                  disabled={!!busy}
-                />
-              )}
-            </View>
-            <View style={[styles.panel, panel]}>
-              <Text style={[styles.heading, text]}>3. Select accounts</Text>
-              <Text style={muted}>
-                Compare the owner and phone number printed on the original PDF
-                to your own wallet. PesaFlow does not automatically verify
-                statement ownership.
-              </Text>
-              {accountQuery.isPending ? (
-                <Text style={text}>Loading accounts…</Text>
-              ) : accountQuery.isError ? (
-                <Action
-                  secondary
-                  title="Retry loading accounts"
-                  onPress={() => void accountQuery.refetch()}
-                  disabled={!!busy}
-                />
-              ) : (
-                <>
-                  {accountPicker("MPESA", selection.accountId)}
-                  {related.MSHWARI &&
-                    accountPicker("MSHWARI", selection.mShwariAccountId)}
-                  {related.ZIIDI &&
-                    accountPicker("ZIIDI", selection.ziidiAccountId)}
-                  <Action
-                    secondary
-                    title="Refresh accounts"
-                    disabled={!!busy}
-                    onPress={() => {
-                      setConfirmed(false);
-                      setPartialConfirmed(false);
-                      void accountQuery.refetch();
-                    }}
-                  />
-                </>
-              )}
-            </View>
-            <View style={[styles.panel, panel]}>
-              <Text style={[styles.heading, text]}>4. Preview</Text>
-              <Text style={muted}>
-                These are candidate transactions, not yet saved. Duplicate and
-                account checks happen during import.
-              </Text>
-              {analysis.mapping.mapped
-                .slice(0, previewLimit)
-                .map(({ transaction: t }, index) => (
-                  <View
-                    key={`${t.reference}-${index}`}
-                    style={[styles.preview, { borderColor: colors.border }]}
-                  >
-                    <Text style={[styles.heading, text]}>
-                      {t.counterparty ?? t.operation}
-                    </Text>
-                    <Text style={text}>
-                      {t.direction === "DEBIT" ? "−" : "+"}
-                      {money(t.amount)}
-                    </Text>
-                    <Text style={muted}>
-                      {kenyaDate(t.transactedAt)} · {t.reference} ·{" "}
-                      {t.operation}
-                    </Text>
-                    <Text style={muted}>
-                      Fee: {t.fee === null ? "Unknown" : money(t.fee)} · Type:{" "}
-                      {t.suggestedType}
-                    </Text>
-                    {t.needsReview && (
-                      <Text style={muted}>Requires review if saved</Text>
-                    )}
-                  </View>
-                ))}
-              {analysis.mapping.mapped.length > previewLimit && (
-                <Action
-                  secondary
-                  title="Show more transactions"
-                  disabled={!!busy}
-                  onPress={() => setPreviewLimit((n) => n + 15)}
-                />
-              )}
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{
-                  checked: confirmed,
-                  disabled:
-                    !!busy || !walletValid || !mShwariValid || !ziidiValid,
-                }}
-                disabled={
-                  !!busy || !walletValid || !mShwariValid || !ziidiValid
-                }
-                onPress={() => setConfirmed((value) => !value)}
-                style={styles.choice}
+            <View style={[styles.panel, panel, styles.summary]}>
+              <View
+                style={[
+                  styles.iconBox,
+                  { backgroundColor: colors.primarySoft },
+                ]}
               >
-                <Text style={text}>
-                  {confirmed ? "☑" : "☐"} I confirm this is my statement and all
-                  selected accounts belong to it.
+                <AntDesign name="profile" size={28} color={colors.primary} />
+              </View>
+              <Text style={[styles.count, { color: colors.primary }]}>
+                {coverage.count.toLocaleString("en-KE")}
+              </Text>
+              <Text style={[styles.heading, text]}>
+                {coverage.count === 1 ? "Transaction" : "Transactions"} ready to
+                import
+              </Text>
+              {coverage.count > 0 && (
+                <Text style={[styles.body, muted]}>
+                  Already saved transactions will be skipped.
                 </Text>
-              </Pressable>
-              {issueCount > 0 && (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{
-                    checked: partialConfirmed,
-                    disabled: !!busy,
-                  }}
-                  disabled={!!busy}
-                  onPress={() => setPartialConfirmed((value) => !value)}
-                  style={styles.choice}
-                >
-                  <Text style={text}>
-                    {partialConfirmed ? "☑" : "☐"} Continue with mapped
-                    transactions only. Analysis issues will not be imported and
-                    may require a later review.
-                  </Text>
-                </Pressable>
               )}
-              <Action
-                title={
-                  report
-                    ? "Run import again"
-                    : `Import ${analysis.mapping.mapped.length} candidate transactions`
-                }
-                disabled={!ready}
-                onPress={() => void runImport()}
-              />
             </View>
-            {(busy === "importing" || report) && (
+
+            {coverage.count === 0 ? (
               <View style={[styles.panel, panel]}>
                 <Text style={[styles.heading, text]}>
-                  {report ? "5. Import summary" : "5. Importing"}
+                  No transactions ready
                 </Text>
-                {progress && (
-                  <>
-                    <Text style={text}>
-                      {progress.processed}/{progress.total} processed
-                    </Text>
-                    <View
-                      style={{
-                        height: 8,
-                        backgroundColor: colors.border,
-                        borderRadius: 4,
-                        overflow: "hidden",
-                      }}
-                    >
-                      <View
-                        style={{
-                          height: 8,
-                          width: `${progress.total ? (progress.processed / progress.total) * 100 : 0}%`,
-                          backgroundColor: colors.primary,
-                        }}
-                      />
-                    </View>
-                  </>
-                )}
-                {busy === "importing" && (
-                  <>
-                    <Action
-                      secondary
-                      title={cancelRequested ? "Stopping…" : "Cancel import"}
-                      disabled={cancelRequested || !controllerRef.current}
-                      onPress={() => {
-                        controllerRef.current?.abort();
-                        setCancelRequested(true);
-                      }}
-                    />
-                    <Text style={muted}>
-                      Cancellation stops after the current item. Already saved
-                      items remain. Leaving this screen also requests
-                      cancellation.
-                    </Text>
-                  </>
-                )}
-                {report && (
-                  <>
-                    <Text style={text}>
-                      {report.status === "CANCELLED"
-                        ? "Cancelled — completed items retained"
-                        : "Batch completed"}
-                    </Text>
-                    <Text style={text}>Imported: {report.imported}</Text>
-                    <Text style={text}>Duplicates: {report.duplicates}</Text>
-                    <Text style={text}>
-                      Blocked for review: {report.reviewRequired}
-                    </Text>
-                    <Text style={text}>Failed: {report.failed}</Text>
-                    <Text style={text}>
-                      Imported with review flags: {report.importedNeedsReview}{" "}
-                      (included in imported)
-                    </Text>
-                    <Text style={text}>Not processed: {report.remaining}</Text>
-                    {unresolved
-                      .slice(0, resultLimit)
-                      .map(({ index, result }) => (
-                        <View key={index} style={styles.group}>
-                          <Text style={{ color: colors.danger }}>
-                            {analysis.mapping.mapped[index]?.transaction
-                              .reference ?? `Item ${index + 1}`}
-                            : {result.status}
-                          </Text>
-                          {result.status === "FAILED" && (
-                            <Text style={muted}>
-                              {result.code}: {result.message}
-                            </Text>
-                          )}
-                          {result.status === "REVIEW_REQUIRED" && (
-                            <Text style={muted}>
-                              {result.reason}: {result.message}
-                            </Text>
-                          )}
-                        </View>
-                      ))}
-                    {unresolved.length > resultLimit && (
-                      <Action
-                        secondary
-                        title="Show more import issues"
-                        disabled={!!busy}
-                        onPress={() => setResultLimit((n) => n + 15)}
-                      />
-                    )}
-                    <Text style={muted}>
-                      You can retry the same statement after correcting issues.
-                      Confirmed duplicates will be skipped.
-                    </Text>
-                  </>
+                <Text style={[styles.body, muted]}>
+                  Try an M-Pesa PDF covering the supported dates, or contact
+                  support for help.
+                </Text>
+                {supportConfigured && (
+                  <Action
+                    secondary
+                    title="Contact support on WhatsApp"
+                    onPress={() => void contactSupport()}
+                  />
                 )}
               </View>
+            ) : (
+              <>
+                <View style={[styles.panel, panel]}>
+                  <Text style={[styles.heading, text]}>Confirm accounts</Text>
+                  {accountQuery.isPending ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : accountQuery.isError ? (
+                    <Action
+                      secondary
+                      title="Retry loading accounts"
+                      disabled={!!busy}
+                      onPress={() => void accountQuery.refetch()}
+                    />
+                  ) : (
+                    <>
+                      {accountPicker("MPESA", selection.accountId)}
+                      {related.MSHWARI &&
+                        accountPicker("MSHWARI", selection.mShwariAccountId)}
+                      {related.ZIIDI &&
+                        accountPicker("ZIIDI", selection.ziidiAccountId)}
+                    </>
+                  )}
+                  <Confirmation
+                    checked={confirmed}
+                    disabled={!!busy || !accountsReady}
+                    onPress={() => setConfirmed((value) => !value)}
+                  />
+                </View>
+                {requiresWarning && (
+                  <View
+                    style={[
+                      styles.panel,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.warning,
+                      },
+                    ]}
+                  >
+                    <View style={styles.inline}>
+                      <AntDesign
+                        name="warning"
+                        size={23}
+                        color={colors.warning}
+                      />
+                      <Text style={[styles.heading, text, { flex: 1 }]}>
+                        Some records may be missing
+                      </Text>
+                    </View>
+                    <Text style={[styles.body, muted]}>
+                      We could not reliably read enough of this statement. You
+                      can import the available transactions, but your totals and
+                      insights may be incomplete or inaccurate.
+                    </Text>
+                    {supportConfigured && (
+                      <Action
+                        secondary
+                        title="Contact support on WhatsApp"
+                        disabled={!!busy}
+                        onPress={() => void contactSupport()}
+                      />
+                    )}
+                  </View>
+                )}
+                <Action
+                  title={
+                    requiresWarning
+                      ? `Import anyway (${coverage.count})`
+                      : `Import ${coverage.count} ${coverage.count === 1 ? "transaction" : "transactions"}`
+                  }
+                  disabled={!ready}
+                  onPress={() => void runImport()}
+                />
+              </>
             )}
             <Action
               secondary
-              title="Clear statement from screen"
+              title="Choose another statement"
               disabled={!!busy}
               onPress={() => {
                 resetAnalysis();
@@ -902,6 +942,133 @@ export default function ImportStatementScreen() {
             />
           </>
         )}
+
+        {busy === "importing" && (
+          <View style={[styles.panel, panel]}>
+            <View style={styles.hero}>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={[styles.heading, text]}>
+                Importing transactions…
+              </Text>
+              <Text style={muted}>
+                {progress
+                  ? `${progress.processed} of ${progress.total}`
+                  : "Preparing your import"}
+              </Text>
+            </View>
+            <View style={[styles.track, { backgroundColor: colors.border }]}>
+              <View
+                style={[
+                  styles.fill,
+                  {
+                    backgroundColor: colors.primary,
+                    width: `${progress?.total ? Math.min(100, (progress.processed / progress.total) * 100) : 0}%`,
+                  },
+                ]}
+              />
+            </View>
+            <Action
+              secondary
+              title={cancelRequested ? "Stopping…" : "Cancel import"}
+              disabled={cancelRequested || !controllerRef.current}
+              onPress={() => {
+                controllerRef.current?.abort();
+                setCancelRequested(true);
+              }}
+            />
+            <Text style={[styles.body, muted]}>
+              Transactions already saved will be kept.
+            </Text>
+          </View>
+        )}
+
+        {report && busy !== "importing" && (
+          <View style={[styles.panel, panel, styles.summary]}>
+            <View
+              style={[styles.iconBox, { backgroundColor: colors.primarySoft }]}
+            >
+              <AntDesign
+                name={
+                  report.status === "CANCELLED" || resultLowCoverage
+                    ? "profile"
+                    : "check-circle"
+                }
+                size={29}
+                color={colors.primary}
+              />
+            </View>
+            <Text style={[styles.count, { color: colors.primary }]}>
+              {report.imported.toLocaleString("en-KE")}
+            </Text>
+            <Text style={[styles.heading, text]}>
+              {report.imported === 1
+                ? "Transaction imported"
+                : "Transactions imported"}
+            </Text>
+            {report.status === "CANCELLED" && (
+              <Text style={[styles.body, muted]}>
+                Import stopped. Saved transactions are retained.
+              </Text>
+            )}
+            {report.duplicates > 0 && (
+              <Text style={[styles.body, muted]}>
+                {report.duplicates} already in PesaFlow
+              </Text>
+            )}
+            {resultIncomplete && report.status !== "CANCELLED" && (
+              <Text
+                style={[
+                  styles.body,
+                  {
+                    color: resultLowCoverage
+                      ? colors.warning
+                      : colors.textMuted,
+                    textAlign: "center",
+                  },
+                ]}
+              >
+                {resultLowCoverage
+                  ? "Some records are missing. Your totals and insights may be incomplete or inaccurate."
+                  : "Some records could not be included."}
+              </Text>
+            )}
+            {resultLowCoverage && supportConfigured && (
+              <Action
+                secondary
+                title="Contact support on WhatsApp"
+                disabled={!!busy}
+                onPress={() => void contactSupport()}
+              />
+            )}
+            {report.remaining > 0 ||
+            report.failed > 0 ||
+            report.reviewRequired > 0 ? (
+              <Action
+                secondary
+                title="Retry import"
+                disabled={!ready}
+                onPress={() => void runImport()}
+              />
+            ) : null}
+            <Action
+              title="View Insights"
+              disabled={!!busy}
+              onPress={() => {
+                router.replace("/(tabs)/insights");
+              }}
+            />
+            <Action
+              secondary
+              title="Import another statement"
+              disabled={!!busy}
+              onPress={() => {
+                resetAnalysis();
+                setPassword("");
+                setError(null);
+              }}
+            />
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -909,28 +1076,63 @@ export default function ImportStatementScreen() {
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 20,
-    paddingTop: 12,
-    gap: 18,
-    paddingBottom: 40,
+    paddingTop: 16,
+    gap: 16,
+    paddingBottom: 44,
   },
   title: { fontSize: 24, fontWeight: "700", letterSpacing: -0.5 },
   heading: { fontSize: 16, fontWeight: "600" },
-  panel: { borderWidth: 1, borderRadius: 18, padding: 16, gap: 12 },
-  group: { gap: 5 },
-  input: { borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 48 },
-  choice: {
+  panel: { borderWidth: 1, borderRadius: 20, padding: 18, gap: 14 },
+  group: { gap: 8 },
+  input: { borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 52 },
+  accountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     borderWidth: 1,
-    borderColor: "transparent",
+    borderRadius: 14,
+    padding: 14,
+    minHeight: 56,
+  },
+  radio: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
     borderRadius: 12,
-    padding: 12,
-    gap: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioDot: { width: 12, height: 12, borderRadius: 6 },
+  confirmation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderWidth: 1.5,
+    borderRadius: 14,
+    padding: 15,
+    minHeight: 76,
+  },
+  checkbox: {
+    width: 30,
+    height: 30,
+    borderWidth: 2,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  confirmationText: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "500",
   },
   action: {
-    minHeight: 48,
-    padding: 13,
-    borderRadius: 12,
+    minHeight: 52,
+    padding: 14,
+    borderRadius: 14,
     justifyContent: "center",
     alignItems: "center",
+    alignSelf: "stretch",
   },
   hero: { alignItems: "center", gap: 10, paddingVertical: 8 },
   iconBox: {
@@ -940,18 +1142,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  body: { fontSize: 13, lineHeight: 20 },
+  body: { fontSize: 14, lineHeight: 21 },
   inline: { flexDirection: "row", alignItems: "center", gap: 10 },
-  step: {
-    width: 27,
-    height: 27,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
+  summary: { alignItems: "center", paddingVertical: 24 },
+  count: {
+    fontSize: 48,
+    fontWeight: "700",
+    letterSpacing: -1.5,
+    fontVariant: ["tabular-nums"],
   },
-  preview: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 8,
-    gap: 4,
-  },
+  track: { height: 8, borderRadius: 4, overflow: "hidden" },
+  fill: { height: 8, borderRadius: 4 },
 });

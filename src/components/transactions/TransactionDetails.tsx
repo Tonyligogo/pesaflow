@@ -149,6 +149,7 @@ export function TransactionDetails({
       value: `${t.isTimestampEstimated ? "Approx. " : ""}${date.format(t.transactedAt)}`,
     },
   ];
+
   if (t.reference)
     information.push({
       label: "Reference",

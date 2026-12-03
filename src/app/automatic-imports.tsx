@@ -15,7 +15,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   Platform,
@@ -411,51 +410,6 @@ export default function AutomaticImportsScreen() {
           {supported ? (
             <>
               <Info label="Last saved SMS import" value={lastSaved} />
-              <Info
-                label="Needs attention"
-                value={
-                  actionable === undefined ? "Not checked" : String(actionable)
-                }
-              />
-              <Text style={[s.meta, { color: colors.textMuted }]}>
-                Capture support does not confirm that your Shortcuts automation
-                is enabled. The saved import date is not the SMS delivery date.
-              </Text>
-              <Button
-                primary
-                title={busy ? "Checking…" : "Check for messages"}
-                disabled={busy}
-                onPress={() => {
-                  void checkMessages();
-                }}
-              />
-              {busy && <ActivityIndicator color={colors.primary} />}
-              {error && (
-                <Text
-                  accessibilityRole="alert"
-                  style={[s.meta, { color: colors.danger }]}
-                >
-                  {error}
-                </Text>
-              )}
-              {report && (
-                <View style={[s.scan, { backgroundColor: colors.background }]}>
-                  <Text style={[s.label, { color: colors.text }]}>
-                    Last completed queue check
-                  </Text>
-                  <Info label="Imported" value={String(report.imported)} />
-                  <Info label="Duplicates" value={String(report.duplicates)} />
-                  <Info label="Deferred" value={String(report.deferred)} />
-                  <Info
-                    label="Unreadable queue entries"
-                    value={String(report.unreadableIds.length)}
-                  />
-                  <Text style={[s.meta, { color: colors.textMuted }]}>
-                    Counts are from the last completed scan, not lifetime
-                    totals.
-                  </Text>
-                </View>
-              )}
             </>
           ) : (
             <Text style={[s.meta, { color: colors.textMuted }]}>
@@ -467,95 +421,6 @@ export default function AutomaticImportsScreen() {
         </Card>
         {supported && (
           <>
-            {__DEV__ && (
-              <>
-                <Text
-                  accessibilityRole="header"
-                  style={[s.heading, { color: colors.text }]}
-                >
-                  Development capture test
-                </Text>
-                <Card>
-                  <Text style={[s.meta, { color: colors.textMuted }]}>
-                    Use a temporary shortcut with PesaFlow's capture action and
-                    the test text below as its input. This verifies the local
-                    capture path, not your Message automation trigger. No
-                    financial transaction is created.
-                  </Text>
-                  <Button
-                    title={
-                      testCode
-                        ? "Generate a new test code"
-                        : "Generate test code"
-                    }
-                    disabled={testResult === "checking"}
-                    onPress={generateTest}
-                  />
-                  {testCode && (
-                    <>
-                      <View
-                        style={[s.scan, { backgroundColor: colors.background }]}
-                      >
-                        <Text
-                          selectable
-                          style={[s.label, { color: colors.text }]}
-                        >
-                          {testCode}
-                        </Text>
-                      </View>
-                      <Text style={[s.meta, { color: colors.textMuted }]}>
-                        Copy the code into the temporary shortcut, run it, then
-                        return here and verify. Do not change your real message
-                        automation's input.
-                      </Text>
-                      <Button
-                        title="Open Shortcuts"
-                        onPress={() => {
-                          void openShortcuts();
-                        }}
-                      />
-                      <Button
-                        primary
-                        title={
-                          testResult === "checking"
-                            ? "Checking…"
-                            : "Verify test capture"
-                        }
-                        disabled={testResult === "checking"}
-                        onPress={() => {
-                          void verifyTest();
-                        }}
-                      />
-                      {testResult !== "idle" && testResult !== "checking" && (
-                        <Text
-                          accessibilityLiveRegion="polite"
-                          style={[
-                            s.meta,
-                            {
-                              color:
-                                testResult === "found"
-                                  ? colors.success
-                                  : colors.warning,
-                            },
-                          ]}
-                        >
-                          {testResult === "found"
-                            ? "Test capture verified. The matching diagnostic message reached the local queue."
-                            : testResult === "missing"
-                              ? "No matching test message found. Check the shortcut input and try again."
-                              : "Could not verify the queue. Try again or check the native capture implementation."}
-                        </Text>
-                      )}
-                    </>
-                  )}
-                  <Text style={[s.meta, { color: colors.textMuted }]}>
-                    Diagnostic capture requires the existing debug intent to
-                    accept the PESAFLOW-TEST prefix. Existing queue logic skips
-                    these records; this screen does not remove them.
-                  </Text>
-                </Card>
-              </>
-            )}
             <Text
               accessibilityRole="header"
               style={[s.heading, { color: colors.text }]}
@@ -679,7 +544,7 @@ const s = StyleSheet.create({
   title: { fontSize: 21, fontWeight: "600", letterSpacing: -0.5 },
   heading: { fontSize: 18, fontWeight: "600", marginTop: 6 },
   label: { fontSize: 14, fontWeight: "600", lineHeight: 21 },
-  meta: { fontSize: 12, lineHeight: 19 },
+  meta: { fontSize: 13, lineHeight: 19 },
   info: {
     flexDirection: "row",
     alignItems: "center",

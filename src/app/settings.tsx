@@ -1,6 +1,13 @@
 import { Stack, useRouter } from "expo-router";
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Button,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppearanceSheet } from "@/components/settings/AppearanceSheet";
@@ -120,11 +127,6 @@ export default function SettingsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.brandCard, { backgroundColor: colors.surface }]}>
-          <View
-            style={[styles.brandIcon, { backgroundColor: colors.primarySoft }]}
-          >
-            <AntDesign name="wallet" size={26} color={colors.primary} />
-          </View>
           <View style={styles.rowText}>
             <Text style={[styles.brandTitle, { color: colors.text }]}>
               PesaFlow<Text style={{ color: colors.primary }}>.</Text>
@@ -134,6 +136,12 @@ export default function SettingsScreen() {
             </Text>
           </View>
         </View>
+        {__DEV__ && (
+          <Button
+            title="Test merchant ingestion"
+            onPress={() => router.push("/merchant-ingestion-test")}
+          />
+        )}
 
         <Group title="Imports">
           <SettingsRow
@@ -176,12 +184,6 @@ export default function SettingsScreen() {
           <SettingsRow
             title="Automatic imports"
             onPress={() => router.push("/automatic-imports")}
-          />
-
-          <Divider />
-          <SettingsRow
-            title="Uncategorized transactions"
-            onPress={() => router.push("/uncategorized")}
           />
         </Group>
 

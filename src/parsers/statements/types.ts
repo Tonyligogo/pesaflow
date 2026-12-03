@@ -54,10 +54,7 @@ export interface StatementPageInput {
   text: string;
 }
 
-export type StatementFeeEvidence =
-  | "EXPLICIT_CHARGE"
-  | "BALANCE_RECONCILED"
-  | "UNKNOWN";
+export type StatementFeeEvidence = "EXPLICIT_CHARGE" | "NO_CHARGE_ROW";
 
 export interface NormalizedStatementTransaction {
   reference: string;
@@ -69,8 +66,7 @@ export interface NormalizedStatementTransaction {
   // Positive principal amount in minor units.
   amount: number;
 
-  // Null means the fee is unknown.
-  fee: number | null;
+  fee: number;
   feeEvidence: StatementFeeEvidence;
 
   balanceAfter: number;
