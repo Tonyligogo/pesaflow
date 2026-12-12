@@ -55,3 +55,76 @@ export function latestRecordedValue(rows: readonly RecordedValue[]): LatestRecor
   if (values.size > 1) return { status: "CONFLICT", at };
   return { status: "RECORDED", amount: [...values][0]!, at, estimated };
 }
+
+/** Transaction evidence used only for resolving simultaneous ledger reports. */
+export interface LedgerBalanceEntry {
+  direction: "CREDIT" | "DEBIT";
+  amount: number;
+  fee: number;
+  isFeeKnown: boolean;
+  balanceAfter: number | null;
+  transactedAt: Date;
+  isTimestampEstimated: boolean;
+}
+
+/**
+ * Resolve an exact timestamp tie only when every entry forms one linear,
+ * non-cyclic balance chain. Never use insertion order or invent timestamps.
+ * Independent account snapshots must agree with the resolved closing balance.
+ */
+export function latestLedgerRecordedValue(
+  rows: readonly LedgerBalanceEntry[],
+  snapshot?: RecordedValue,
+): LatestRecordedValue {
+  const recordedValues: RecordedValue[] = rows.map((row) => ({
+    amount: row.balanceAfter,
+    at: row.transactedAt,
+    estimated: row.isTimestampEstimated,
+  }));
+  if (snapshot) recordedValues.push(snapshot);
+  const latest = latestRecordedValue(recordedValues);
+  if (latest.status !== "CONFLICT") return latest;
+
+  const time = latest.at.getTime();
+  const tied = rows.filter((row) => row.transactedAt.getTime() === time);
+  if (tied.length < 2) return latest;
+
+  // Each edge is a balance before -> balance after for one ledger entry.
+  // Reject repeated starts/ends and loops rather than guessing an ordering.
+  const next = new Map<number, number>();
+  const ends = new Set<number>();
+  for (const row of tied) {
+    if (
+      row.isTimestampEstimated || !row.isFeeKnown ||
+      row.balanceAfter === null || !Number.isSafeInteger(row.balanceAfter) ||
+      !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
+      !Number.isSafeInteger(row.fee) || row.fee < 0 ||
+      (row.direction !== "CREDIT" && row.direction !== "DEBIT")
+    ) return latest;
+
+    const movement = (row.direction === "CREDIT" ? row.amount : -row.amount) - row.fee;
+    const before = row.balanceAfter - movement;
+    const after = row.balanceAfter;
+    if (!Number.isSafeInteger(movement) || !Number.isSafeInteger(before) ||
+        movement === 0 || next.has(before) || ends.has(after)) return latest;
+    next.set(before, after);
+    ends.add(after);
+  }
+
+  const starts = [...next.keys()].filter((before) => !ends.has(before));
+  if (starts.length !== 1) return latest;
+
+  let closing = starts[0]!;
+  let visited = 0;
+  while (next.has(closing) && visited < tied.length) {
+    closing = next.get(closing)!;
+    visited++;
+  }
+  // A disconnected group or a cycle must not be treated as resolved.
+  if (visited !== tied.length || next.has(closing)) return latest;
+
+  if (snapshot && snapshot.amount !== null && snapshot.at.getTime() === time &&
+      (snapshot.amount !== closing || snapshot.estimated)) return latest;
+
+  return { status: "RECORDED", amount: closing, at: latest.at, estimated: false };
+}

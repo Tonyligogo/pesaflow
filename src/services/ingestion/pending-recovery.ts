@@ -1,10 +1,10 @@
-import {
-  getPendingMessages,
-  removePendingMessage,
-} from "../../../modules/pesaflow-shortcuts";
 import type { DrizzleDatabase } from "../../db/client";
 import { parseTransactionMessage } from "../../parsers";
 import { importTransactionMessage } from "./import";
+import {
+  getPendingMessages,
+  removePendingMessage,
+} from "./pending-message-source";
 import {
   getRecoveryAction,
   normalizeReceipt,

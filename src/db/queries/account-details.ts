@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import {
   latestRecordedValue,
+  latestLedgerRecordedValue,
   summarizeAccountActivity,
 } from "../../services/accounts/account-activity";
 import type { DatabaseReader } from "../client";
@@ -48,19 +49,14 @@ export function getAccountDetails(db: DatabaseReader, accountId: string) {
     .all();
   const rows = history.map((item) => item.transaction);
   const activity = summarizeAccountActivity(rows);
-  const recordedValues = rows.map((t) => ({
-    amount: t.balanceAfter,
-    at: t.transactedAt,
-    estimated: t.isTimestampEstimated,
-  }));
-  if (account.reportedBalanceAt && account.reportedBalance !== null) {
-    recordedValues.push({
-      amount: account.reportedBalance,
-      at: account.reportedBalanceAt,
-      estimated: false,
-    });
-  }
-  const reported = latestRecordedValue(recordedValues);
+  const snapshot = account.reportedBalanceAt && account.reportedBalance !== null
+    ? {
+        amount: account.reportedBalance,
+        at: account.reportedBalanceAt,
+        estimated: false,
+      }
+    : undefined;
+  const reported = latestLedgerRecordedValue(rows, snapshot);
   return { kind: "LEDGER" as const, account, history, activity, reported };
 }
 export type AccountDetails = NonNullable<ReturnType<typeof getAccountDetails>>;

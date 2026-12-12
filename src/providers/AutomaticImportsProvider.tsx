@@ -8,16 +8,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AppState, Platform } from "react-native";
-import {
-  getPendingMessages,
-  isShortcutsAvailable,
-  removePendingMessage,
-} from "../../modules/pesaflow-shortcuts";
+import { AppState } from "react-native";
 import { useDatabase } from "../db/provider";
 import { invalidateFinancialData } from "../lib/invalidate-financial-data";
 import type { CompletionInput } from "../services/ingestion/complete-partial-transaction";
 import { completePendingMessage } from "../services/ingestion/pending-assisted-recovery";
+import {
+  getPendingMessages,
+  isPendingMessageSourceAvailable,
+  removePendingMessage,
+  subscribeToPendingMessagesChanged,
+} from "../services/ingestion/pending-message-source";
 import {
   repairPendingMessage,
   type RepairResult,
@@ -53,7 +54,7 @@ export function AutomaticImportsProvider({
 }) {
   const { db } = useDatabase();
   const queryClient = useQueryClient();
-  const available = Platform.OS === "ios" && isShortcutsAvailable();
+  const available = isPendingMessageSourceAvailable();
   const [isProcessing, setIsProcessing] = useState(false);
   const [report, setReport] = useState<PendingImportReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -254,6 +255,13 @@ export function AutomaticImportsProvider({
           }
         })
       : null;
+    const unsubscribeQueue = available
+      ? subscribeToPendingMessagesChanged(() => {
+          if (mountedRef.current && AppState.currentState === "active") {
+            void refreshRef.current?.("automatic");
+          }
+        })
+      : null;
     if (available) void refresh("automatic");
     return () => {
       mountedRef.current = false;
@@ -261,6 +269,7 @@ export function AutomaticImportsProvider({
       queuedRefreshRef.current = null;
       clearRetryTimer();
       subscription?.remove();
+      unsubscribeQueue?.();
     };
   }, [available, refresh, clearRetryTimer]);
   return (

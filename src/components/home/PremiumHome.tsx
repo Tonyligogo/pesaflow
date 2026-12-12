@@ -17,14 +17,12 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { AccountDetails } from "../../db/queries/account-details";
-import { useAccountDetails } from "../../hooks/useAccountDetails";
+import type { HomeAccountOverview } from "../../db/queries/home-account-overview";
+import { useHomeAccountOverview } from "../../hooks/useHomeAccountOverview";
 import { useHomeAccounts, type HomeAccount } from "../../hooks/useHomeAccounts";
 import {
   dayLabel,
-  inPeriod,
   kenyaDay,
-  periodBounds,
 } from "../../services/accounts/account-date-filter";
 import { darkColors } from "../../theme/colors";
 import { useAppTheme } from "../../theme/provider";
@@ -405,36 +403,29 @@ type HomeRow = {
   credit: boolean;
   transaction: boolean;
 };
-function todayRows(data: AccountDetails, today: string): HomeRow[] {
-  const bounds = periodBounds({ kind: "TODAY" }, today);
+function todayRows(data: HomeAccountOverview): HomeRow[] {
   if (data.kind === "FACILITY")
-    return data.observations
-      .filter((o) => inPeriod(o.observedAt, bounds))
-      .map((o) => ({
-        id: o.id,
-        name:
-          o.operation === "OVERDRAFT_BORROWING"
-            ? "Borrowing"
-            : o.operation === "OVERDRAFT_REPAYMENT"
-              ? "Repayment"
-              : "Fuliza observation",
-        detail: time(o.observedAt),
-        amount: o.amount,
-        credit: o.operation === "OVERDRAFT_BORROWING",
-        transaction: false,
-      }));
-  return data.history
-    .filter(({ transaction: t }) => inPeriod(t.transactedAt, bounds))
-    .map(({ transaction: t, category }) => ({
-      id: t.id,
-      name: t.counterparty || t.description || label(t.operation),
-      detail: [time(t.transactedAt), category?.name]
-        .filter(Boolean)
-        .join(" · "),
-      amount: t.amount,
-      credit: t.direction === "CREDIT",
-      transaction: true,
+    return data.observations.map((o) => ({
+      id: o.id,
+      name:
+        o.operation === "OVERDRAFT_BORROWING"
+          ? "Borrowing"
+          : o.operation === "OVERDRAFT_REPAYMENT"
+            ? "Repayment"
+            : "Fuliza observation",
+      detail: time(o.observedAt),
+      amount: o.amount,
+      credit: o.operation === "OVERDRAFT_BORROWING",
+      transaction: false,
     }));
+  return data.todayTransactions.map((t) => ({
+    id: t.id,
+    name: t.counterparty || t.description || label(t.operation),
+    detail: time(t.transactedAt),
+    amount: t.amount,
+    credit: t.direction === "CREDIT",
+    transaction: true,
+  }));
 }
 function TransactionRow({
   item,
@@ -528,20 +519,20 @@ export function PremiumHome({
   useEffect(() => {
     if (selected?.id !== selectedId) setSelectedId(selected?.id);
   }, [selected?.id, selectedId]);
-  const detail = useAccountDetails(selected?.id);
-  // Do not display previous-account data during a switch, even if placeholder data is configured globally.
+  const detail = useHomeAccountOverview(selected?.id, today);
   const data =
-    detail.data?.account.id === selected?.id ? detail.data : undefined;
+    detail.data &&
+    detail.data.accountId === selected?.id &&
+    detail.data.day === today
+      ? detail.data
+      : undefined;
   const recorded =
     data?.kind === "LEDGER"
       ? data.reported
       : data?.kind === "FACILITY"
         ? data.outstanding
         : undefined;
-  const rows = useMemo(
-    () => (data ? todayRows(data, today) : []),
-    [data, today],
-  );
+  const rows = useMemo(() => (data ? todayRows(data) : []), [data]);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     if (refreshing) return;
@@ -558,6 +549,13 @@ export function PremiumHome({
   const openDetails = () => {
     if (selected)
       router.push({ pathname: "/account/[id]", params: { id: selected.id } });
+  };
+  const openActivity = () => {
+    if (selected?.provider === "FULIZA" && selected.type === "OVERDRAFT") {
+      openDetails();
+    } else {
+      router.navigate("/(tabs)/activity");
+    }
   };
   const openRow = (item: HomeRow) =>
     item.transaction
@@ -705,7 +703,6 @@ export function PremiumHome({
             </FadeIn>
             <View
               style={[
-                s.sectionHeader,
                 {
                   borderTopColor: palette.border,
                   borderTopWidth: StyleSheet.hairlineWidth,
@@ -716,17 +713,6 @@ export function PremiumHome({
               <Text style={[s.sectionTitle, { color: palette.text }]}>
                 My wallets
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={openDetails}
-                hitSlop={8}
-                style={s.link}
-              >
-                <Text style={[s.linkText, { color: palette.accent }]}>
-                  Details
-                </Text>
-                {renderIcon("right", 18, palette.accent)}
-              </Pressable>
             </View>
             <WalletStack
               accounts={accounts}
@@ -751,7 +737,7 @@ export function PremiumHome({
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={openDetails}
+                    onPress={openActivity}
                     hitSlop={8}
                     style={s.link}
                   >

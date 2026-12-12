@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { SmsCaptureTestPanel } from "@/components/diagnostics/SmsCaptureTestPanel";
 import { AppearanceSheet } from "@/components/settings/AppearanceSheet";
 import { useAutomaticImports } from "@/providers/AutomaticImportsProvider";
 import { getRecoveryAction } from "@/services/ingestion/pending-recovery-policy";
@@ -205,6 +206,7 @@ export default function SettingsScreen() {
             title="About PesaFlow"
             onPress={() => router.push("/about")}
           />
+          <SmsCaptureTestPanel />
         </Group>
 
         <View style={styles.footer}>

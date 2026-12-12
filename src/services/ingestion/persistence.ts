@@ -399,11 +399,6 @@ function persistWithinTransaction(
   // 6. Materialize the merchant, if applicable.
   const merchant = materializeMerchant(db, classification.merchant, createId);
 
-  console.log("[Merchant persistence]", {
-    resolution: classification.merchant,
-    materializedMerchant: merchant,
-  });
-
   // 7. Insert the import record.
   const importRecord = db
     .insert(importRecords)
@@ -468,11 +463,6 @@ function persistWithinTransaction(
     if (!transaction) {
       throw new Error("Transaction creation failed");
     }
-    console.log("[Transaction persistence]", {
-      type: transaction.type,
-      operation: transaction.operation,
-      merchantId: transaction.merchantId,
-    });
 
     savedTransactions.push(transaction);
   }

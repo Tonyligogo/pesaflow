@@ -15,17 +15,19 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getDatabase } from "../../db/client";
-import type { Transaction } from "../../db/schema";
+import type { LatestAccountMessage } from "../../db/queries/latest-account-message";
+import { useLatestAccountMessage } from "../../hooks/useLatestAccountMessage";
+import { invalidateFinancialData } from "../../lib/invalidate-financial-data";
 import { parseTransactionMessage } from "../../parsers";
 import { importTransactionMessage } from "../../services/ingestion/import";
 import { useAppTheme } from "../../theme/provider";
 interface Props {
   visible: boolean;
   accountId: string;
-  lastMessage: Transaction | undefined;
+  active: boolean;
   onClose: () => void;
 }
-const money = (t: Transaction) =>
+const money = (t: LatestAccountMessage) =>
   new Intl.NumberFormat("en-KE", {
     style: "currency",
     currency: t.currency,
@@ -40,12 +42,14 @@ const date = (d: Date) =>
 export function BalanceRecoverySheet({
   visible,
   accountId,
-  lastMessage,
+  active,
   onClose,
 }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
+  const messageQuery = useLatestAccountMessage(accountId, active && visible);
+  const lastMessage = messageQuery.data;
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -97,13 +101,12 @@ export function BalanceRecoverySheet({
       if (result.status === "IMPORTED") {
         setContent("");
         setFeedback({
-          message:
-            "Transaction imported. The balance uses the latest recorded event.",
+          message: "Transaction imported.",
           ok: true,
         });
         // Successful persistence must not be reported as a failure if a refresh fails.
         try {
-          await qc.invalidateQueries();
+          await invalidateFinancialData(qc);
         } catch {
           /* user can pull to refresh */
         }
@@ -114,7 +117,7 @@ export function BalanceRecoverySheet({
           ok: true,
         });
         try {
-          await qc.invalidateQueries();
+          await invalidateFinancialData(qc);
         } catch {}
       } else {
         setFeedback({ message: result.message, ok: false });
@@ -180,7 +183,9 @@ export function BalanceRecoverySheet({
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                 Last recorded message · summary
               </Text>
-              {lastMessage ? (
+              {messageQuery.isPending ? (
+                <ActivityIndicator color={colors.primary} accessibilityLabel="Loading latest message" />
+              ) : lastMessage ? (
                 <>
                   <View style={s.row}>
                     <Text
@@ -209,10 +214,13 @@ export function BalanceRecoverySheet({
                     {lastMessage.reference ? ` · ${lastMessage.reference}` : ""}
                   </Text>
                 </>
+              ) : messageQuery.isError ? (
+                <Pressable accessibilityRole="button" disabled={!active || !visible || messageQuery.isFetching}
+                  onPress={() => { void messageQuery.refetch({ cancelRefetch: false }); }}>
+                  <Text style={{ color: colors.primary }}>Could not load latest message. Tap to retry.</Text>
+                </Pressable>
               ) : (
-                <Text style={{ color: colors.textSecondary }}>
-                  No saved message transaction.
-                </Text>
+                <Text style={{ color: colors.textSecondary }}>No saved message transaction.</Text>
               )}
             </View>
             <Text style={{ color: colors.text, fontWeight: "500" }}>

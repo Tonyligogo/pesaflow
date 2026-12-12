@@ -5,7 +5,7 @@ import { AutomaticImportsProvider } from "@/providers/AutomaticImportsProvider";
 import { SecurityGate, SecurityProvider } from "@/security/SecurityProvider";
 import { AppThemeProvider } from "@/theme";
 import { AppearanceProvider } from "@/theme/appearance";
-import RootNavigator from "./root-navigator";
+import RootNavigator from "../components/navigation/root-navigator";
 
 const queryClient = new QueryClient({
   defaultOptions: {

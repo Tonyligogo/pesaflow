@@ -1,6 +1,7 @@
 import { getDatabase } from "@/db/client";
 import { importRecords } from "@/db/schema";
 import { useAutomaticImports } from "@/providers/AutomaticImportsProvider";
+import { getPendingMessages } from "@/services/ingestion/pending-message-source";
 import { getRecoveryAction } from "@/services/ingestion/pending-recovery-policy";
 import { useAppTheme } from "@/theme";
 import AntDesign from "@react-native-vector-icons/ant-design";
@@ -25,7 +26,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { getPendingMessages } from "../../modules/pesaflow-shortcuts";
 
 const PESAFLOW_SHORTCUT_URL: string =
   "https://www.icloud.com/shortcuts/98048f7758194cf3b7e3fa21e706f430";

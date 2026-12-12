@@ -1,10 +1,10 @@
+import type { DrizzleDatabase } from "../../db/client";
+import { importTransactionMessage } from "./import";
 import {
   getPendingMessages,
   removePendingMessage,
   type PendingMessage,
-} from "../../../modules/pesaflow-shortcuts";
-import type { DrizzleDatabase } from "../../db/client";
-import { importTransactionMessage } from "./import";
+} from "./pending-message-source";
 import {
   PendingRetryController,
   type PendingRetryState,

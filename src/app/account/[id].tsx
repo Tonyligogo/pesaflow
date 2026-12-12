@@ -1,28 +1,31 @@
 import { AccountCalendarSheet } from "@/components/accounts/AccountCalendarSheet";
 import { BalanceRecoverySheet } from "@/components/accounts/BalanceRecoverySheet";
-import type { AccountDetails } from "@/db/queries/account-details";
-import { useAccountDetails } from "@/hooks/useAccountDetails";
-import {
-  summarizeAccountActivity,
-  type LatestRecordedValue,
-} from "@/services/accounts/account-activity";
+import type {
+  FacilityHistoryRow,
+  LedgerHistoryRow,
+} from "@/db/queries/account-history";
+import { useAccountHistory } from "@/hooks/useAccountHistory";
+import { useAccountPeriodSummary } from "@/hooks/useAccountPeriodSummary";
+import { useAccountSummary } from "@/hooks/useAccountSummary";
+import { useFocusedDay } from "@/hooks/useFocusedDay";
+import type { LatestRecordedValue } from "@/services/accounts/account-activity";
 import {
   dayLabel,
-  inPeriod,
-  kenyaDay,
   periodBounds,
   periodDays,
+  periodLabel,
   recentDays,
   type AccountPeriod,
 } from "@/services/accounts/account-date-filter";
+import { refreshAccountDetail } from "@/services/accounts/refresh-account-detail";
 import { useAppTheme } from "@/theme/provider";
 import AntDesign from "@react-native-vector-icons/ant-design";
+import { useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  AppState,
   FlatList,
   Pressable,
   StyleSheet,
@@ -30,8 +33,6 @@ import {
   View,
 } from "react-native";
 
-type Ledger = Extract<AccountDetails, { kind: "LEDGER" }>;
-type Facility = Extract<AccountDetails, { kind: "FACILITY" }>;
 type WalletDesign = {
   gradient: readonly [string, string, ...string[]];
   text: string;
@@ -60,62 +61,37 @@ const accountStyles: Record<string, WalletDesign> = {
     muted: "#EAD9C5",
   },
 };
-const money = (amount: number) =>
-  new Intl.NumberFormat("en-KE", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount / 100);
-const dateLabel = (d: Date) =>
-  new Intl.DateTimeFormat("en-KE", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "Africa/Nairobi",
-  }).format(d);
-const label = (s: string) =>
-  s
+const moneyFormatter = new Intl.NumberFormat("en-KE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const dateFormatter = new Intl.DateTimeFormat("en-KE", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Africa/Nairobi",
+});
+const money = (amount: number) => moneyFormatter.format(amount / 100);
+const dateLabel = (date: Date) => dateFormatter.format(date);
+const label = (value: string) =>
+  value
     .toLowerCase()
     .replace(/_/g, " ")
     .replace(/^./, (c) => c.toUpperCase());
-
-function useToday() {
-  const [today, setToday] = useState(() => kenyaDay(new Date()));
-  useEffect(() => {
-    const update = () => setToday(kenyaDay(new Date()));
-    const timer = setInterval(update, 15000);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") update();
-    });
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, []);
-  return today;
-}
-function useHistoryFilter() {
-  const today = useToday();
-  const [period, setPeriod] = useState<AccountPeriod>({ kind: "TODAY" });
-  const [calendar, setCalendar] = useState(false);
-  const bounds = useMemo(() => periodBounds(period, today), [period, today]);
-  return { today, period, setPeriod, calendar, setCalendar, bounds };
-}
 
 function Filter({
   today,
   period,
   onChange,
   onCalendar,
-  currency,
   title,
 }: {
   today: string;
   period: AccountPeriod;
   onChange: (p: AccountPeriod) => void;
   onCalendar: () => void;
-  currency: string;
   title: string;
 }) {
   const { colors } = useAppTheme();
@@ -193,34 +169,30 @@ function BalanceCard({
   provider,
   value,
   currency,
-  period,
+  periodText,
   inAmount,
   outAmount,
   inLabel = "Money in",
   outLabel = "Money out",
-  outPartial = false,
   debt = false,
   onRecover,
 }: {
   provider: string;
   value: LatestRecordedValue;
   currency: string;
-  period: AccountPeriod;
+  periodText: string;
   inAmount: number | null;
   outAmount: number | null;
   inLabel?: string;
   outLabel?: string;
-  outPartial?: boolean;
   debt?: boolean;
   onRecover?: () => void;
 }) {
   const design = accountStyles[provider] ?? accountStyles.MPESA!;
   const meta =
     value.status === "RECORDED"
-      ? `${value.estimated ? "Approx. report" : "Last reported"} · ${dateLabel(value.at)}`
-      : value.status === "CONFLICT"
-        ? "Conflicting balance reports"
-        : "Balance unavailable";
+      ? `Last reported · ${dateLabel(value.at)}`
+      : null;
   return (
     <LinearGradient
       colors={design.gradient}
@@ -232,7 +204,7 @@ function BalanceCard({
       <View pointerEvents="none" style={s.circleTwo} />
       <View style={s.top}>
         <Text style={[s.balanceLabel, { color: design.muted }]}>
-          {debt ? "Outstanding balance" : "Balance"}
+          {debt ? "Latest outstanding balance" : "Latest balance"}
         </Text>
         {onRecover && (
           <Pressable
@@ -262,13 +234,18 @@ function BalanceCard({
           "—"
         )}
       </Text>
-      <Text style={[s.balanceMeta, { color: design.muted }]}>{meta}</Text>
+      {meta !== null && (
+        <Text style={[s.balanceMeta, { color: design.muted }]}>{meta}</Text>
+      )}
       <View
         style={[
           s.divider,
           { backgroundColor: design.text, opacity: 0.22, marginVertical: 6 },
         ]}
       />
+      <Text style={[s.cardPeriod, { color: design.muted }]}>
+        {periodText} · {currency}
+      </Text>
       <View style={s.metrics}>
         <View style={s.metric}>
           <View style={s.metricLabel}>
@@ -299,311 +276,209 @@ function BalanceCard({
             minimumFontScale={0.55}
             style={[s.metricAmount, { color: design.text }]}
           >
-            {outAmount === null
-              ? "—"
-              : `${outPartial ? "≥ " : ""}${money(outAmount)}`}
+            {outAmount === null ? "—" : money(outAmount)}
           </Text>
         </View>
       </View>
-      <Text style={[s.cardPeriod, { color: design.muted }]}>
-        {currency}
-        {outPartial && outAmount !== null ? " · Some fees unknown" : ""}
-      </Text>
     </LinearGradient>
   );
 }
 
-function LedgerHistory({
-  data,
-  refreshing,
-  refresh,
+type HistoryRow =
+  | { kind: "LEDGER"; row: LedgerHistoryRow }
+  | { kind: "FACILITY"; row: FacilityHistoryRow };
+
+function RetryButton({
+  title,
+  onPress,
+  disabled = false,
 }: {
-  data: Ledger;
-  refreshing: boolean;
-  refresh: () => void;
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[
+        s.retryButton,
+        { backgroundColor: colors.primarySoft, opacity: disabled ? 0.5 : 1 },
+      ]}
+    >
+      <Text style={{ color: colors.primary, fontWeight: "600" }}>{title}</Text>
+    </Pressable>
+  );
+}
+
+function HistoryItem({
+  item,
+  first,
+  last,
+}: {
+  item: HistoryRow;
+  first: boolean;
+  last: boolean;
 }) {
   const { colors } = useAppTheme();
   const router = useRouter();
-  const { today, period, setPeriod, calendar, setCalendar, bounds } =
-    useHistoryFilter();
+  const shape = [
+    s.row,
+    first && s.firstRow,
+    last && s.lastRow,
+    {
+      borderBottomColor: colors.border,
+      borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
+    },
+  ];
+  if (item.kind === "FACILITY") {
+    const o = item.row;
+    return (
+      <View style={[...shape, { backgroundColor: colors.surface }]}>
+        <View style={s.top}>
+          <Text numberOfLines={1} style={[s.name, { color: colors.text }]}>
+            {o.operation === "OVERDRAFT_BORROWING"
+              ? "Borrowing"
+              : o.operation === "OVERDRAFT_REPAYMENT"
+                ? "Repayment"
+                : "Fuliza activity"}
+          </Text>
+          <Text style={[s.amount, { color: colors.liability }]}>
+            {o.amount === null ? "—" : money(o.amount)}
+          </Text>
+        </View>
+        <Text style={[s.meta, { color: colors.textMuted }]}>
+          {dateLabel(o.observedAt)}
+        </Text>
+      </View>
+    );
+  }
+  const t = item.row;
+  const credit = t.direction === "CREDIT";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() =>
+        router.push({ pathname: "/transaction/[id]", params: { id: t.id } })
+      }
+      style={({ pressed }) => [
+        ...shape,
+        { backgroundColor: pressed ? colors.surfaceSecondary : colors.surface },
+      ]}
+    >
+      <View style={s.top}>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[s.name, { color: colors.text }]}
+        >
+          {t.counterparty || t.description || label(t.operation)}
+        </Text>
+        <Text
+          style={[s.amount, { color: credit ? colors.income : colors.text }]}
+        >
+          {credit ? "+" : "−"}
+          {money(t.amount)}
+        </Text>
+      </View>
+      <View style={s.top}>
+        <Text
+          numberOfLines={1}
+          style={[s.meta, { color: colors.textMuted, flexShrink: 1 }]}
+        >
+          {dateLabel(t.transactedAt)}
+        </Text>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[
+            s.meta,
+            { color: colors.textMuted, flex: 1, textAlign: "right" },
+          ]}
+        >
+          {t.categoryName ?? ""}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function AccountDetail({ id }: { id: string }) {
+  const { colors } = useAppTheme();
+  const client = useQueryClient();
+  const { today, active } = useFocusedDay();
+  const [period, setPeriod] = useState<AccountPeriod>({ kind: "TODAY" });
+  const bounds = useMemo(() => periodBounds(period, today), [period, today]);
+  const [calendar, setCalendar] = useState(false);
+  const [calendarMounted, setCalendarMounted] = useState(false);
   const [recover, setRecover] = useState(false);
-  const history = useMemo(
-    () =>
-      data.history.filter(({ transaction: t }) =>
-        inPeriod(t.transactedAt, bounds),
-      ),
-    [data.history, bounds],
-  );
-  const activity = useMemo(
-    () => summarizeAccountActivity(history.map((i) => i.transaction)),
-    [history],
-  );
-  const lastMessage = data.history.find(
-    ({ transaction: t }) =>
-      t.source === "SMS" ||
-      t.source === "PASTED_MESSAGE" ||
-      t.source === "SHARED_MESSAGE",
-  )?.transaction;
+  const [recoveryMounted, setRecoveryMounted] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const operationLock = useRef(false);
+  const summaryQuery = useAccountSummary(id, active);
+  const data =
+    summaryQuery.data?.account.id === id ? summaryQuery.data : undefined;
+  const kind = data?.kind;
+  const totals = useAccountPeriodSummary(id, kind, bounds, active);
+  const history = useAccountHistory(id, kind, bounds, active);
+  const rows = useMemo(() => {
+    const result: HistoryRow[] = [];
+    for (const page of history.data?.pages ?? []) {
+      if (page.kind !== kind) continue;
+      if (page.kind === "LEDGER")
+        for (const row of page.rows) result.push({ kind: "LEDGER", row });
+      else for (const row of page.rows) result.push({ kind: "FACILITY", row });
+    }
+    return result;
+  }, [history.data, kind]);
+  const periodTotals = totals.data?.kind === kind ? totals.data : undefined;
+  const facility = kind === "FACILITY";
   const canRecover =
-    data.account.provider === "MPESA" && !data.account.isArchived;
-  return (
-    <View style={s.flex}>
-      <FlatList
-        style={s.flex}
-        contentContainerStyle={s.list}
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        data={history}
-        keyExtractor={(i) => i.transaction.id}
-        refreshing={refreshing}
-        onRefresh={refresh}
-        progressViewOffset={8}
-        ListHeaderComponent={
-          <View style={s.header}>
-            <BalanceCard
-              provider={data.account.provider}
-              value={data.reported}
-              currency={data.account.currency}
-              period={period}
-              inAmount={activity.moneyIn}
-              outAmount={activity.moneyOut + activity.knownFees}
-              outPartial={activity.unknownFeeCount > 0}
-              onRecover={canRecover ? () => setRecover(true) : undefined}
-            />
-            <Filter
-              today={today}
-              period={period}
-              onChange={setPeriod}
-              onCalendar={() => setCalendar(true)}
-              currency={data.account.currency}
-              title="Transactions"
-            />
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={[s.empty, { backgroundColor: colors.surface }]}>
-            <AntDesign name="inbox" size={26} color={colors.textMuted} />
-            <Text style={[s.emptyTitle, { color: colors.text }]}>
-              No transactions
-            </Text>
-            <Text style={[s.emptyText, { color: colors.textMuted }]}>
-              No transactions in this period.
-            </Text>
-          </View>
-        }
-        renderItem={({ item, index }) => {
-          const t = item.transaction;
-          const credit = t.direction === "CREDIT";
-          const name = t.counterparty || t.description || label(t.operation);
-          return (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                router.push({
-                  pathname: "/transaction/[id]",
-                  params: { id: t.id },
-                })
-              }
-              style={({ pressed }) => [
-                s.row,
-                index === 0 && s.firstRow,
-                index === history.length - 1 && s.lastRow,
-                {
-                  backgroundColor: pressed
-                    ? colors.surfaceSecondary
-                    : colors.surface,
-                  borderBottomColor: colors.border,
-                  borderBottomWidth:
-                    index === history.length - 1 ? 0 : StyleSheet.hairlineWidth,
-                },
-              ]}
-            >
-              <View style={s.top}>
-                <Text
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={[s.name, { color: colors.text }]}
-                >
-                  {name}
-                </Text>
-                <Text
-                  style={[
-                    s.amount,
-                    { color: credit ? colors.income : colors.text },
-                  ]}
-                >
-                  {credit ? "+" : "−"}
-                  {money(t.amount)}
-                </Text>
-              </View>
-              <View style={s.top}>
-                <Text
-                  numberOfLines={1}
-                  style={[s.meta, { color: colors.textMuted, flexShrink: 1 }]}
-                >
-                  {dateLabel(t.transactedAt)}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={[
-                    s.meta,
-                    { color: colors.textMuted, flex: 1, textAlign: "right" },
-                  ]}
-                >
-                  {item.category?.name ?? ""}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        }}
-      />
-      <AccountCalendarSheet
-        visible={calendar}
-        today={today}
-        value={period}
-        onApply={(p) => {
-          setPeriod(p);
-          setCalendar(false);
-        }}
-        onClose={() => setCalendar(false)}
-      />
-      {canRecover && (
-        <BalanceRecoverySheet
-          visible={recover}
-          accountId={data.account.id}
-          lastMessage={lastMessage}
-          onClose={() => setRecover(false)}
-        />
-      )}
-    </View>
-  );
-}
+    data?.account.provider === "MPESA" &&
+    !data.account.isArchived &&
+    kind === "LEDGER";
+  const listKey = `${kind ?? "pending"}:${bounds ? `${bounds.start}:${bounds.endExclusive}` : "all"}`;
 
-function FacilityHistory({
-  data,
-  refreshing,
-  refresh,
-}: {
-  data: Facility;
-  refreshing: boolean;
-  refresh: () => void;
-}) {
-  const { colors } = useAppTheme();
-  const { today, period, setPeriod, calendar, setCalendar, bounds } =
-    useHistoryFilter();
-  const observations = useMemo(
-    () => data.observations.filter((o) => inPeriod(o.observedAt, bounds)),
-    [data.observations, bounds],
-  );
-  // Preserve existing policy: no observed amounts or incomplete amounts => unknown.
-  const total = (op: "OVERDRAFT_BORROWING" | "OVERDRAFT_REPAYMENT") => {
-    const rows = observations.filter((o) => o.operation === op);
-    if (rows.length === 0 || rows.some((o) => o.amount === null)) return null;
-    return rows.reduce((n, o) => n + (o.amount ?? 0), 0);
+  async function refresh() {
+    if (!active || operationLock.current) return;
+    operationLock.current = true;
+    setRefreshing(true);
+    try {
+      await refreshAccountDetail(client, {
+        id,
+        kind,
+        bounds,
+        includeLatestMessage: Boolean(canRecover && recover),
+      });
+    } finally {
+      operationLock.current = false;
+      setRefreshing(false);
+    }
+  }
+  async function loadMore() {
+    if (
+      !active ||
+      operationLock.current ||
+      !history.hasNextPage ||
+      history.isFetching
+    )
+      return;
+    operationLock.current = true;
+    try {
+      // Join an existing fetch rather than cancel it. The query exposes errors
+      // for the footer; a failed page leaves previously loaded pages intact.
+      await history.fetchNextPage({ cancelRefetch: false });
+    } finally {
+      operationLock.current = false;
+    }
+  }
+  const refreshAction = () => {
+    void refresh();
   };
-  return (
-    <View style={s.flex}>
-      <FlatList
-        style={s.flex}
-        contentContainerStyle={s.list}
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        data={observations}
-        keyExtractor={(o) => o.id}
-        refreshing={refreshing}
-        onRefresh={refresh}
-        ListHeaderComponent={
-          <View style={s.header}>
-            <BalanceCard
-              provider={data.account.provider}
-              value={data.outstanding}
-              currency={data.account.currency}
-              period={period}
-              inLabel="Borrowed"
-              outLabel="Repaid"
-              inAmount={total("OVERDRAFT_BORROWING")}
-              outAmount={total("OVERDRAFT_REPAYMENT")}
-              debt
-            />
-            <Filter
-              today={today}
-              period={period}
-              onChange={setPeriod}
-              onCalendar={() => setCalendar(true)}
-              currency={data.account.currency}
-              title="Activity"
-            />
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={[s.empty, { backgroundColor: colors.surface }]}>
-            <AntDesign name="inbox" size={26} color={colors.textMuted} />
-            <Text style={[s.emptyTitle, { color: colors.text }]}>
-              No observations
-            </Text>
-            <Text style={[s.emptyText, { color: colors.textMuted }]}>
-              No Fuliza activity in this period.
-            </Text>
-          </View>
-        }
-        renderItem={({ item: o, index }) => (
-          <View
-            style={[
-              s.row,
-              index === 0 && s.firstRow,
-              index === observations.length - 1 && s.lastRow,
-              {
-                backgroundColor: colors.surface,
-                borderBottomColor: colors.border,
-                borderBottomWidth:
-                  index === observations.length - 1
-                    ? 0
-                    : StyleSheet.hairlineWidth,
-              },
-            ]}
-          >
-            <View style={s.top}>
-              <Text numberOfLines={1} style={[s.name, { color: colors.text }]}>
-                {o.operation === "OVERDRAFT_BORROWING"
-                  ? "Borrowing"
-                  : o.operation === "OVERDRAFT_REPAYMENT"
-                    ? "Repayment"
-                    : "Fuliza observation"}
-              </Text>
-              <Text style={[s.amount, { color: colors.liability }]}>
-                {o.amount === null ? "—" : money(o.amount)}
-              </Text>
-            </View>
-            <Text style={[s.meta, { color: colors.textMuted }]}>
-              {dateLabel(o.observedAt)}
-            </Text>
-          </View>
-        )}
-      />
-      <AccountCalendarSheet
-        visible={calendar}
-        today={today}
-        value={period}
-        onApply={(p) => {
-          setPeriod(p);
-          setCalendar(false);
-        }}
-        onClose={() => setCalendar(false)}
-      />
-    </View>
-  );
-}
 
-export default function AccountDetailsScreen() {
-  const { colors } = useAppTheme();
-  const params = useLocalSearchParams<{ id?: string }>();
-  const id = typeof params.id === "string" ? params.id : undefined;
-  const query = useAccountDetails(id);
-  const data = query.data?.account.id === id ? query.data : undefined;
-  const refresh = () => {
-    void query.refetch();
-  };
   return (
     <View style={[s.flex, { backgroundColor: colors.background }]}>
       <Stack.Screen
@@ -615,62 +490,209 @@ export default function AccountDetailsScreen() {
           headerShadowVisible: false,
         }}
       />
-      {!id || !data ? (
+      {!data ? (
         <View style={s.center}>
-          {id && query.isPending ? (
+          {summaryQuery.isPending ? (
             <ActivityIndicator color={colors.primary} />
           ) : (
             <>
               <Text style={{ color: colors.text }}>
-                {query.isError
+                {summaryQuery.isError
                   ? "Could not load account."
                   : "Account not found."}
               </Text>
-              {query.isError && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={refresh}
-                  style={[
-                    s.filterButton,
-                    { backgroundColor: colors.primarySoft },
-                  ]}
-                >
-                  <Text style={{ color: colors.primary }}>Retry</Text>
-                </Pressable>
+              {summaryQuery.isError && (
+                <RetryButton
+                  title="Retry"
+                  onPress={refreshAction}
+                  disabled={!active || refreshing}
+                />
               )}
             </>
           )}
         </View>
       ) : (
         <>
-          {query.isRefetchError && (
+          {(summaryQuery.isRefetchError ||
+            totals.isError ||
+            (history.isRefetchError && !history.isFetchNextPageError)) && (
             <Pressable
               accessibilityRole="button"
-              onPress={refresh}
+              onPress={refreshAction}
+              disabled={!active || refreshing}
               style={s.warning}
             >
-              <Text style={{ color: colors.warning }}>
+              <Text style={{ color: colors.textMuted }}>
                 Could not refresh. Tap to retry.
               </Text>
             </Pressable>
           )}
-          {data.kind === "FACILITY" ? (
-            <FacilityHistory
-              key={id}
-              data={data}
-              refreshing={query.isRefetching}
-              refresh={refresh}
+          <FlatList<HistoryRow>
+            key={listKey}
+            style={s.flex}
+            contentContainerStyle={s.list}
+            contentInsetAdjustmentBehavior="automatic"
+            showsVerticalScrollIndicator={false}
+            data={rows}
+            keyExtractor={(item) => `${item.kind}:${item.row.id}`}
+            refreshing={refreshing}
+            onRefresh={refreshAction}
+            progressViewOffset={8}
+            ListHeaderComponent={
+              <View style={s.header}>
+                <BalanceCard
+                  provider={data.account.provider}
+                  value={data.balance}
+                  currency={data.account.currency}
+                  periodText={periodLabel(period)}
+                  debt={facility}
+                  inLabel={facility ? "Borrowed" : "Money in"}
+                  outLabel={facility ? "Repaid" : "Money out"}
+                  inAmount={
+                    periodTotals?.kind === "LEDGER"
+                      ? periodTotals.moneyIn
+                      : periodTotals?.kind === "FACILITY"
+                        ? periodTotals.borrowed
+                        : null
+                  }
+                  outAmount={
+                    periodTotals?.kind === "LEDGER"
+                      ? periodTotals.moneyOut + periodTotals.knownFees
+                      : periodTotals?.kind === "FACILITY"
+                        ? periodTotals.repaid
+                        : null
+                  }
+                  onRecover={
+                    canRecover
+                      ? () => {
+                          setRecoveryMounted(true);
+                          setRecover(true);
+                        }
+                      : undefined
+                  }
+                />
+                {totals.isPending && (
+                  <ActivityIndicator
+                    accessibilityLabel="Loading period totals"
+                    color={colors.primary}
+                  />
+                )}
+                <Filter
+                  today={today}
+                  period={period}
+                  onChange={setPeriod}
+                  onCalendar={() => {
+                    setCalendarMounted(true);
+                    setCalendar(true);
+                  }}
+                  title={facility ? "Activity" : "Transactions"}
+                />
+              </View>
+            }
+            ListEmptyComponent={
+              <View style={[s.empty, { backgroundColor: colors.surface }]}>
+                {history.isPending ? (
+                  <ActivityIndicator color={colors.primary} />
+                ) : history.isError ? (
+                  <>
+                    <Text style={[s.emptyTitle, { color: colors.text }]}>
+                      Could not load {facility ? "activity" : "transactions"}.
+                    </Text>
+                    <RetryButton
+                      title="Retry"
+                      onPress={refreshAction}
+                      disabled={!active || refreshing}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <AntDesign
+                      name="inbox"
+                      size={26}
+                      color={colors.textMuted}
+                    />
+                    <Text style={[s.emptyTitle, { color: colors.text }]}>
+                      {facility ? "No activity" : "No transactions"}
+                    </Text>
+                    <Text style={[s.emptyText, { color: colors.textMuted }]}>
+                      Nothing recorded in this period.
+                    </Text>
+                  </>
+                )}
+              </View>
+            }
+            renderItem={({ item, index }) => (
+              <HistoryItem
+                item={item}
+                first={index === 0}
+                last={index === rows.length - 1}
+              />
+            )}
+            ListFooterComponent={
+              rows.length > 0 ? (
+                <View style={s.footer}>
+                  {history.isFetchingNextPage ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : history.hasNextPage ? (
+                    <RetryButton
+                      title={
+                        history.isFetchNextPageError
+                          ? "Retry loading more"
+                          : "Load more"
+                      }
+                      disabled={!active || history.isFetching || refreshing}
+                      onPress={() => {
+                        void loadMore();
+                      }}
+                    />
+                  ) : null}
+                  <Text style={[s.footerText, { color: colors.textMuted }]}>
+                    {rows.length}{" "}
+                    {facility ? "activity records" : "transactions"} loaded
+                  </Text>
+                </View>
+              ) : undefined
+            }
+          />
+          {/* Mount only on first use, retain the Modal shell through dismissal to
+            preserve native animation. Recovery queries are enabled only while visible. */}
+          {calendarMounted && (
+            <AccountCalendarSheet
+              visible={calendar}
+              today={today}
+              value={period}
+              onApply={(p) => {
+                setPeriod(p);
+                setCalendar(false);
+              }}
+              onClose={() => setCalendar(false)}
             />
-          ) : (
-            <LedgerHistory
-              key={id}
-              data={data}
-              refreshing={query.isRefetching}
-              refresh={refresh}
+          )}
+          {canRecover && recoveryMounted && (
+            <BalanceRecoverySheet
+              visible={recover}
+              active={active}
+              accountId={id}
+              onClose={() => setRecover(false)}
             />
           )}
         </>
       )}
+    </View>
+  );
+}
+
+export default function AccountDetailsScreen() {
+  const { colors } = useAppTheme();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const id = typeof params.id === "string" && params.id ? params.id : undefined;
+  // Key the detail body by ID so periods, pages, and sheet drafts never leak
+  // into a different account if Expo Router reuses the route component.
+  if (id) return <AccountDetail key={id} id={id} />;
+  return (
+    <View style={[s.center, { backgroundColor: colors.background }]}>
+      <Stack.Screen options={{ title: "Account details" }} />
+      <Text style={{ color: colors.text }}>Account not found.</Text>
     </View>
   );
 }
@@ -790,4 +812,13 @@ const s = StyleSheet.create({
     padding: 20,
   },
   warning: { padding: 12 },
+  footer: { alignItems: "center", paddingVertical: 16, gap: 8 },
+  footerText: { fontSize: 12, textAlign: "center" },
+  retryButton: {
+    minHeight: 44,
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });
